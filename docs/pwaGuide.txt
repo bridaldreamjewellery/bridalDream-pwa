@@ -1,0 +1,999 @@
+BRIDAL DREAM ADMIN PWA - SETUP GUIDE
+====================================
+
+This guide explains how to build the offline-first admin panel (a PWA) for the
+Bridal Dream shop. It is written against the real code of the customer website
+(src/lib/appwrite/*, LocalStore.js, index.css, websiteGuide.txt), so the admin
+app reuses the same Appwrite project, the same tables and the same design.
+
+The admin app is a SEPARATE project (its own repo and its own deploy), for
+example bridal-dream-admin/. It talks to the same Appwrite project as the shop.
+
+
+1. WHAT WE ARE BUILDING
+-----------------------
+
+An installable admin app for the shop owner and staff, used mostly on a phone:
+
+- Create and edit products (with photos), even with no internet.
+- Record walk-in shop sales (point of sale), even with no internet.
+- See and update website orders (status, courier, tracking number).
+- Everything is saved on the phone first. When internet returns, the app sends
+  the saved work to Appwrite and pulls down whatever changed.
+
+How the data moves (the one rule: the screen only ever reads the phone):
+
+  Screen  -->  writes to IndexedDB (Dexie)  -->  adds a line to the OUTBOX
+  Screen  <--  reads from IndexedDB (live)
+  Sync engine (when online):
+      1. PUSH: send every outbox line to Appwrite, oldest first
+      2. PULL: fetch rows changed since last time, save them into IndexedDB
+
+Because the screen reads only the phone, the app behaves the same online or
+offline. Appwrite has no built-in offline sync, so the outbox and the sync
+engine in sections 8 to 10 are code we write ourselves.
+
+
+2. DECISIONS (so nothing is a surprise later)
+---------------------------------------------
+
+- Language: JavaScript + JSX, same as the shop, so files can be copied between
+  the two projects. If you want TypeScript later, rename files to .ts/.tsx and
+  add types; nothing else changes.
+- React is a library (UI only). Vite is the build tool. Routing comes from
+  react-router, same as the shop.
+- Styling: Tailwind v4 with the exact tokens in the shop's src/index.css. Copy
+  that file as-is so both apps look related. Follow websiteGuide.txt section 10.
+- Local database: Dexie (a friendly wrapper over IndexedDB). NOT localStorage.
+  localStorage is small (about 5 MB), synchronous, and cannot store photos.
+  The shop uses localStorage for a tiny cart; the admin needs a real database.
+- State: no Redux. Dexie's live queries (dexie-react-hooks) re-render the screen
+  automatically when local data changes. IndexedDB is the single source of truth.
+- PWA: vite-plugin-pwa (Workbox) for the service worker and manifest.
+- Backend: Appwrite Web SDK, same object-style calls as the shop
+  (tablesDB.createRow({ databaseId, tableId, rowId, data })).
+- Never delete rows. Use a status ("archived", "voided") instead. The pull
+  step finds changes by $updatedAt, and it cannot see a row that was deleted.
+- Every record gets its ID on the phone with ID.unique(). If a send is retried,
+  the same ID means no duplicate rows.
+
+
+3. APPWRITE PREPARATION (do this first, in the console)
+-------------------------------------------------------
+
+3.1 Allow the admin app's address (otherwise every request is blocked by CORS)
+    Console > your project > Overview > Platforms > Add platform > Web.
+    Add hostnames: localhost (for development) and your admin domain, for
+    example admin.yourshop.com.
+
+3.2 Create the admin login
+    Auth > Users > Create user (email + password). Open the user and add the
+    label "admin" (product.js already mentions this label). Staff who should
+    only sell can get a second label, for example "staff".
+    The admin app logs in with email and password. It must NOT use
+    ensureGuest() or anonymous sessions from the shop's AppwriteClient.js.
+
+3.3 Table permissions (Databases > your database > each table > Settings)
+    Keep "Row security" ON for orders, so customers still see only their own
+    orders. Add these TABLE-level permissions (they apply on top of row ones):
+
+      products   create, update      -> Label: admin
+      sales      create, update      -> Label: admin   (discount campaigns)
+      orders     read, update        -> Label: admin
+      shop_sales create, read, update-> Label: admin, Label: staff
+      bucket     create, update      -> Label: admin   (product images)
+
+    products, sales and the bucket already allow public read for the shop;
+    leave that as it is.
+
+3.3b Do not give "delete" to anyone. We archive instead.
+
+3.4 New table: shop_sales (walk-in sales at the counter)
+    NOTE: the shop's existing "sales" table means DISCOUNT CAMPAIGNS. Do not
+    reuse it for counter sales. A separate table avoids confusion.
+
+    Columns:
+      receiptNumber  string 40, required, UNIQUE index
+      items          string 20000, required (JSON, same pattern as orders.items)
+      itemCount      integer
+      subtotal       integer (rupees)
+      discountTotal  integer, default 0
+      total          integer
+      paymentMethod  enum: cash, card, transfer, credit
+      customerName   string 100, optional
+      customerPhone  string 20, optional
+      note           string 500, optional
+      soldAt         datetime (time on the phone when the sale was made)
+      deviceId       string 40
+      createdBy      string 40 (Appwrite user id)
+      status         enum: completed, voided, default completed
+
+    items JSON per line: { productId, name, sku, color, quantity, unitPrice,
+    finalPrice, lineTotal }. This is a snapshot, so old receipts stay correct
+    when product prices change later.
+
+3.5 Add the new table to appwrite.config.json in the SHOP repo (and push with
+    the Appwrite CLI) so the schema stays in version control.
+
+3.6 Product columns the admin must fill (from product.js normalize):
+    name, slug, sku, description, category, productGroup, tags, price,
+    compareAtPrice, colors, material, sizeInfo, thumbnail, images, stock,
+    inStock, featured, newArrival, returnable, returnWindowDays, status,
+    sortOrder. Use status "active" to show, "archived" to hide.
+
+
+4. CREATE THE PROJECT
+---------------------
+
+  npm create vite@latest bridal-dream-admin -- --template react
+  cd bridal-dream-admin
+  npm install appwrite react-router dexie dexie-react-hooks
+  npm install tailwindcss @tailwindcss/vite
+  npm install -D vite-plugin-pwa
+
+Copy from the shop: src/index.css (design tokens) and the fonts you need.
+The shop's Inter variable .ttf is large; for the admin you can just use the
+system font to keep the first install small (set --font-sans to system-ui).
+
+Make PWA icons (PNG, plain background, no transparency tricks):
+  public/pwa-192.png, public/pwa-512.png, public/pwa-maskable-512.png
+(maskable: keep the logo inside the central 80% so Android can crop it.)
+
+
+5. FOLDER STRUCTURE
+-------------------
+
+  bridal-dream-admin/
+    appwrite.json            (optional, not needed at first)
+    index.html
+    vite.config.js
+    wrangler.jsonc
+    public/
+      pwa-192.png  pwa-512.png  pwa-maskable-512.png  favicon.ico
+      _headers
+    src/
+      main.jsx
+      App.jsx
+      index.css                      (copied from the shop)
+      env.js                         (same idea as the shop's env/var.js)
+      lib/
+        appwrite.js                  (client, account, tablesDB, storage)
+        auth.js                      (login, restore session offline)
+        db.js                        (Dexie schema)
+        outbox.js                    (queueOp + write helpers)
+        sync.js                      (push, pull, triggers)
+        net.js                       (isNetworkError helper)
+        repo/
+          products.js                (saveProduct, archiveProduct, queries)
+          shopSales.js               (recordSale, voidSale)
+          orders.js                  (updateOrderStatus)
+      components/
+        SyncBar.jsx                  (online/offline + pending count)
+        InstallPrompt.jsx
+        UpdatePrompt.jsx
+      pages/
+        Login.jsx
+        Dashboard.jsx
+        Products.jsx   ProductForm.jsx
+        NewSale.jsx    SalesHistory.jsx
+        Orders.jsx     OrderDetail.jsx
+        SyncIssues.jsx               (failed items the owner can retry)
+
+
+6. ENV AND APPWRITE CLIENT
+--------------------------
+
+.env (public identifiers only; NEVER an API key in a Vite client variable):
+
+  BRIDAL_DREAM_ENDPOINT=https://cloud.appwrite.io/v1
+  BRIDAL_DREAM_PROJECT_ID=xxxx
+  BRIDAL_DREAM_DATABASE_ID=xxxx
+  BRIDAL_DREAM_PRODUCTS_TABLE_ID=xxxx
+  BRIDAL_DREAM_SALES_TABLE_ID=xxxx
+  BRIDAL_DREAM_ORDERS_TABLE_ID=xxxx
+  BRIDAL_DREAM_SHOP_SALES_TABLE_ID=xxxx
+  BRIDAL_DREAM_BUCKET_ID=xxxx
+
+vite.config.js must set envPrefix: "BRIDAL_DREAM_" (the shop does the same).
+Use the same values as the shop's .env, plus the new shop_sales table id.
+
+src/env.js
+
+  const e = import.meta.env;
+  export default {
+    endpoint: e.BRIDAL_DREAM_ENDPOINT,
+    projectId: e.BRIDAL_DREAM_PROJECT_ID,
+    databaseId: e.BRIDAL_DREAM_DATABASE_ID,
+    bucketId: e.BRIDAL_DREAM_BUCKET_ID,
+    tables: {
+      products: e.BRIDAL_DREAM_PRODUCTS_TABLE_ID,
+      sales: e.BRIDAL_DREAM_SALES_TABLE_ID,
+      orders: e.BRIDAL_DREAM_ORDERS_TABLE_ID,
+      shop_sales: e.BRIDAL_DREAM_SHOP_SALES_TABLE_ID,
+    },
+  };
+
+src/lib/appwrite.js
+
+  import { Account, Client, ID, Query, Storage, TablesDB } from "appwrite";
+  import config from "../env";
+
+  const client = new Client().setEndpoint(config.endpoint).setProject(config.projectId);
+  export const account = new Account(client);
+  export const tablesDB = new TablesDB(client);
+  export const storage = new Storage(client);
+  export { ID, Query, config };
+
+src/lib/net.js  (an offline failure must never be treated as a real error)
+
+  export function isNetworkError(e) {
+    if (!e) return false;
+    if (e instanceof TypeError) return true;            // fetch failed
+    if (e.code === 0 || e.code === undefined) return true;
+    return e.code === 429 || e.code >= 500;              // try again later
+  }
+  export const isOnline = () => navigator.onLine;
+  // navigator.onLine only means "connected to a network", not "Appwrite is
+  // reachable". Always treat a failed request as offline too.
+
+
+7. VITE + PWA CONFIG
+--------------------
+
+vite.config.js
+
+  import { defineConfig } from "vite";
+  import react from "@vitejs/plugin-react";
+  import tailwindcss from "@tailwindcss/vite";
+  import { VitePWA } from "vite-plugin-pwa";
+
+  export default defineConfig({
+    envPrefix: "BRIDAL_DREAM_",
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: "prompt",            // ask before updating (see 15.3)
+        includeAssets: ["favicon.ico"],
+        manifest: {
+          name: "Bridal Dream Admin",
+          short_name: "BD Admin",
+          description: "Manage products, sales and orders, online or offline.",
+          start_url: "/",
+          scope: "/",
+          display: "standalone",
+          orientation: "portrait",
+          background_color: "#fcfaf9",
+          theme_color: "#8e4a5b",
+          icons: [
+            { src: "/pwa-192.png", sizes: "192x192", type: "image/png" },
+            { src: "/pwa-512.png", sizes: "512x512", type: "image/png" },
+            { src: "/pwa-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+          ],
+        },
+        workbox: {
+          globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+          navigateFallback: "/index.html",
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              // product photos from Appwrite Storage: show them offline too
+              urlPattern: ({ url }) => url.pathname.includes("/storage/buckets/"),
+              handler: "CacheFirst",
+              options: {
+                cacheName: "product-images",
+                expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponses: { statuses: [0, 200] },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+  });
+
+Important:
+- The service worker caches the APP (screens, scripts, styles) and the photos.
+  It does NOT cache Appwrite database calls. The local Dexie database does
+  that job. Do not add runtimeCaching for the database endpoints.
+- Workbox skips files over 2 MB when precaching. This is another reason to
+  avoid the big .ttf font files in the admin.
+- In Appwrite, use getFilePreview (small, resized) for list thumbnails instead
+  of getFileView (full size). It saves mobile data and cache space.
+
+public/_headers (so phones always fetch a fresh service worker)
+
+  /sw.js
+    Cache-Control: no-cache
+  /index.html
+    Cache-Control: no-cache
+
+Add this to index.html <head>:
+
+  <meta name="theme-color" content="#8e4a5b" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" href="/favicon.ico" />
+
+Chrome on Android offers "Install app" when: the site is on HTTPS, there is a
+valid manifest with 192 and 512 icons, and a service worker is registered.
+vite-plugin-pwa provides all of that.
+
+
+8. LOCAL DATABASE (Dexie)
+-------------------------
+
+src/lib/db.js
+
+  import Dexie from "dexie";
+
+  export const db = new Dexie("bridal-dream-admin");
+
+  db.version(1).stores({
+    products:  "id, slug, category, status, updatedAt, syncStatus",
+    sales:     "id, startsAt, endsAt",              // discount campaigns (read only here)
+    orders:    "id, orderNumber, status, createdAt, syncStatus",
+    shop_sales:"id, receiptNumber, soldAt, syncStatus",
+    outbox:    "++seq, [table+rowId], status, createdAt",
+    blobs:     "id",                                // photos waiting to upload
+    meta:      "key",                               // lastPulled per table, user, deviceId
+  });
+
+  // Ask the browser not to clear our data when the phone is low on storage.
+  export async function protectStorage() {
+    try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
+  }
+
+Call protectStorage() once in main.jsx after the user logs in.
+
+Each local record keeps the same fields as the Appwrite row, but uses `id`
+(not $id) as the key, and adds:
+  syncStatus: "synced" | "pending" | "failed"
+  updatedAt:  ISO time (local time while pending, server $updatedAt once synced)
+
+Device ID (used in receipt numbers): make once and keep in meta.
+
+  export async function getDeviceId() {
+    const row = await db.meta.get("deviceId");
+    if (row) return row.value;
+    const value = crypto.randomUUID().slice(0, 4).toUpperCase();
+    await db.meta.put({ key: "deviceId", value });
+    return value;
+  }
+
+
+9. THE OUTBOX (every write goes through here)
+---------------------------------------------
+
+An outbox line:
+  { seq, table, rowId, op: "create" | "update" | "upload",
+    data, status: "pending" | "failed", attempts, lastError, createdAt }
+
+Rule: writing the local record and the outbox line happen in ONE Dexie
+transaction, so you can never save one without the other.
+
+src/lib/outbox.js
+
+  import { db } from "./db";
+  import { syncSoon } from "./sync";
+
+  export async function queueOp({ table, rowId, op, data }) {
+    // merge into an existing pending line for the same row (fewer requests)
+    const existing = await db.outbox
+      .where("[table+rowId]").equals([table, rowId])
+      .filter((o) => o.status === "pending" && o.op !== "upload")
+      .first();
+
+    if (existing) {
+      await db.outbox.update(existing.seq, { data: { ...existing.data, ...data } });
+      return;
+    }
+    await db.outbox.add({
+      table, rowId, op, data,
+      status: "pending", attempts: 0, lastError: null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  // Generic helper used by the repo files
+  export async function writeLocalAndQueue({ table, rowId, isNew, record, rowData }) {
+    await db.transaction("rw", db[table], db.outbox, async () => {
+      await db[table].put({ ...record, id: rowId, syncStatus: "pending", updatedAt: new Date().toISOString() });
+      await queueOp({ table, rowId, op: isNew ? "create" : "update", data: rowData });
+    });
+    syncSoon();
+  }
+
+Example: saving a product (src/lib/repo/products.js)
+
+  import { ID } from "../appwrite";
+  import { db } from "../db";
+  import { writeLocalAndQueue } from "../outbox";
+
+  const slugify = (s) =>
+    s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+  export async function saveProduct(input) {
+    const existing = input.id ? await db.products.get(input.id) : null;
+    const id = existing?.id ?? ID.unique();
+
+    // columns exactly as the shop reads them (see product.js normalize)
+    const rowData = {
+      name: input.name,
+      // the id suffix keeps slugs unique even when two phones create the same name offline
+      slug: existing?.slug ?? `${slugify(input.name)}-${id.slice(-4)}`,
+      sku: input.sku ?? null,
+      description: input.description ?? "",
+      category: input.category,
+      productGroup: input.productGroup ?? null,
+      tags: input.tags ?? [],
+      price: Math.round(Number(input.price)),
+      compareAtPrice: input.compareAtPrice ?? null,
+      colors: input.colors ?? [],
+      material: input.material ?? null,
+      sizeInfo: input.sizeInfo ?? null,
+      thumbnail: input.thumbnail ?? null,       // a bucket file ID
+      images: input.images ?? [],               // bucket file IDs
+      stock: Math.max(0, Math.round(Number(input.stock ?? 0))),
+      inStock: Boolean(input.inStock ?? true),
+      featured: Boolean(input.featured),
+      newArrival: Boolean(input.newArrival),
+      returnable: Boolean(input.returnable),
+      returnWindowDays: input.returnWindowDays ?? 0,
+      status: input.status ?? "active",
+      sortOrder: input.sortOrder ?? 0,
+    };
+
+    await writeLocalAndQueue({
+      table: "products", rowId: id, isNew: !existing,
+      record: { ...existing, ...rowData }, rowData,
+    });
+    return id;
+  }
+
+  export const archiveProduct = (id) =>
+    saveProduct({ ...db.products.get(id), id, status: "archived" });
+  // (await the get() in real code)
+
+Live data for screens (no loading code needed):
+
+  import { useLiveQuery } from "dexie-react-hooks";
+  const products = useLiveQuery(() => db.products.where("status").equals("active").toArray(), [], []);
+
+
+10. THE SYNC ENGINE
+-------------------
+
+Triggers: app opens, the browser's "online" event, the app becomes visible
+again, every 60 seconds while open, and right after a local write (debounced).
+Do not rely on Background Sync: it is not dependable across phones, and the
+Appwrite SDK needs the page to be running. The rule is simply "when the app
+is open and online, it syncs".
+
+src/lib/sync.js
+
+  import { account, config, ID, Query, storage, tablesDB } from "./appwrite";
+  import { db } from "./db";
+  import { isNetworkError } from "./net";
+
+  const PULL_TABLES = ["products", "sales", "orders", "shop_sales"];
+  let running = false;
+  let timer = null;
+
+  export function startSync() {
+    window.addEventListener("online", syncNow);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") syncNow();
+    });
+    setInterval(syncNow, 60_000);
+    syncNow();
+  }
+
+  export function syncSoon() {
+    clearTimeout(timer);
+    timer = setTimeout(syncNow, 800);
+  }
+
+  export async function syncNow() {
+    if (running || !navigator.onLine) return;
+    running = true;
+    try {
+      const ok = await pushOutbox();
+      if (ok) await pullAll();
+    } finally {
+      running = false;
+    }
+  }
+
+  /* ---------- PUSH ---------- */
+
+  async function pushOutbox() {
+    const lines = await db.outbox.where("status").equals("pending").sortBy("seq");
+
+    for (const line of lines) {
+      try {
+        await applyOp(line);
+        await db.transaction("rw", db.outbox, db[line.table] ?? db.meta, async () => {
+          await db.outbox.delete(line.seq);
+          if (line.op !== "upload") {
+            const stillPending = await db.outbox.where("[table+rowId]").equals([line.table, line.rowId]).count();
+            if (!stillPending) await db[line.table].update(line.rowId, { syncStatus: "synced" });
+          }
+        });
+      } catch (error) {
+        if (isNetworkError(error)) return false;       // stop, try again later
+        if (error?.code === 401) {                     // session ended: keep everything
+          window.dispatchEvent(new CustomEvent("bd:auth-expired"));
+          return false;
+        }
+        // a real rejection (validation, permission): park it for the owner to see
+        await db.outbox.update(line.seq, {
+          status: "failed",
+          attempts: line.attempts + 1,
+          lastError: error?.message ?? "Rejected by server",
+        });
+        if (line.op !== "upload") await db[line.table].update(line.rowId, { syncStatus: "failed" });
+      }
+    }
+    return true;
+  }
+
+  async function applyOp(line) {
+    const { databaseId, bucketId, tables } = config;
+
+    if (line.op === "upload") {
+      const rec = await db.blobs.get(line.data.blobId);
+      if (!rec) return;
+      const file = new File([rec.blob], rec.name, { type: rec.blob.type });
+      try {
+        await storage.createFile({ bucketId, fileId: line.data.fileId, file });
+      } catch (e) {
+        if (e?.code !== 409) throw e;                  // 409 = already uploaded earlier
+      }
+      await db.blobs.delete(line.data.blobId);
+      return;
+    }
+
+    const tableId = tables[line.table];
+    if (line.op === "create") {
+      try {
+        await tablesDB.createRow({ databaseId, tableId, rowId: line.rowId, data: line.data });
+      } catch (e) {
+        if (e?.code !== 409) throw e;
+        // 409 means either "this exact row already exists" (a retry: fine)
+        // or "a unique column clashed" (a real problem). Check which.
+        try {
+          await tablesDB.getRow({ databaseId, tableId, rowId: line.rowId });
+        } catch {
+          throw e;                                     // row not there: real clash
+        }
+      }
+    } else {
+      await tablesDB.updateRow({ databaseId, tableId, rowId: line.rowId, data: line.data });
+    }
+  }
+
+  /* ---------- PULL ---------- */
+
+  async function pullAll() {
+    for (const table of PULL_TABLES) {
+      try {
+        await pullTable(table);
+      } catch (error) {
+        if (isNetworkError(error)) return;
+        console.error(`Pull failed for ${table}`, error);
+      }
+    }
+  }
+
+  async function pullTable(table) {
+    const key = `lastPulled:${table}`;
+    const since = (await db.meta.get(key))?.value ?? "1970-01-01T00:00:00.000Z";
+    let cursor = null;
+    let newest = since;
+
+    for (;;) {
+      const queries = [
+        Query.greaterThan("$updatedAt", since),
+        Query.orderAsc("$updatedAt"),
+        Query.limit(100),
+      ];
+      if (cursor) queries.push(Query.cursorAfter(cursor));
+
+      const res = await tablesDB.listRows({
+        databaseId: config.databaseId, tableId: config.tables[table], queries,
+      });
+      if (!res.rows.length) break;
+
+      // never overwrite a row that has local changes still waiting to be sent
+      const pendingIds = new Set(
+        (await db.outbox.where("status").anyOf("pending", "failed").toArray())
+          .filter((o) => o.table === table).map((o) => o.rowId)
+      );
+
+      const records = res.rows
+        .filter((r) => !pendingIds.has(r.$id))
+        .map((r) => ({ ...stripSystem(r), id: r.$id, updatedAt: r.$updatedAt, createdAt: r.$createdAt, syncStatus: "synced" }));
+
+      await db[table].bulkPut(records);
+
+      newest = res.rows[res.rows.length - 1].$updatedAt;
+      cursor = res.rows[res.rows.length - 1].$id;
+      if (res.rows.length < 100) break;
+    }
+    await db.meta.put({ key, value: newest });
+  }
+
+  function stripSystem(row) {
+    const { $id, $createdAt, $updatedAt, $permissions, $databaseId, $tableId, $sequence, ...rest } = row;
+    return rest;
+  }
+
+Notes:
+- Pull for "sales" (discount campaigns) is read-only: the admin app only
+  needs them to price counter sales the way the website does.
+- First sync on a new phone downloads everything once, then only changes.
+- Products from the admin are not paged by Query.search; search locally with
+  Dexie (filter in JS) so search works offline too.
+- Failed lines never block the rest. They show up on the "Sync issues" screen
+  where the owner can edit and retry (set status back to "pending") or discard.
+
+
+11. PHOTOS WHILE OFFLINE
+------------------------
+
+Appwrite Storage also needs internet, so photos use the same outbox.
+
+1. The owner picks or takes a photo (input type="file" accept="image/*"
+   capture="environment").
+2. Shrink it first (canvas, max about 1600 px wide, JPEG quality 0.8). Phone
+   photos are huge and would waste storage and data.
+3. Make the future file id: const fileId = ID.unique().
+4. Store the blob: db.blobs.put({ id: blobId, name, blob }).
+5. Queue it: db.outbox.add({ table: "storage", rowId: fileId, op: "upload",
+   data: { fileId, blobId }, status: "pending", ... }).
+6. Put fileId in the product's thumbnail/images right away.
+
+Because the outbox is processed oldest first, the upload is sent BEFORE the
+product row that points to it. Show the local blob (URL.createObjectURL) in the
+form until the real image is available.
+
+ProductService.imageUrl() in the shop turns a file id into a URL, and the
+admin should do the same (storage.getFilePreview or getFileView with bucketId).
+
+
+12. LOGIN THAT WORKS OFFLINE
+----------------------------
+
+Appwrite keeps the session on the phone, so the owner logs in ONCE while online
+and the app opens offline later.
+
+src/lib/auth.js
+
+  import { account } from "./appwrite";
+  import { db } from "./db";
+  import { isNetworkError } from "./net";
+
+  export async function login(email, password) {
+    await account.createEmailPasswordSession({ email, password });
+    return loadUser();
+  }
+
+  async function loadUser() {
+    const user = await account.get();
+    if (!user.labels?.some((l) => l === "admin" || l === "staff")) {
+      await account.deleteSession({ sessionId: "current" });
+      throw new Error("This account cannot use the admin app.");
+    }
+    const value = { id: user.$id, name: user.name, email: user.email, labels: user.labels };
+    await db.meta.put({ key: "user", value });
+    return value;
+  }
+
+  // Called when the app starts
+  export async function restoreSession() {
+    const cached = (await db.meta.get("user"))?.value ?? null;
+    if (!navigator.onLine) return cached;               // offline: trust the saved user
+    try {
+      return await loadUser();
+    } catch (e) {
+      if (isNetworkError(e)) return cached;
+      if (e?.code === 401) return null;                 // really logged out: show login
+      throw e;
+    }
+  }
+
+  export async function logout() {
+    const pending = await db.outbox.count();
+    if (pending) throw new Error(`${pending} changes are not sent yet. Connect to the internet first.`);
+    await account.deleteSession({ sessionId: "current" });
+    await db.delete();                                  // wipe customer data from the phone
+  }
+
+If the session expires while offline work is waiting, the sync engine pauses
+(event "bd:auth-expired"), asks the owner to log in again, and then sends the
+saved work. Never clear the outbox on a 401.
+
+Privacy: the phone now holds customer names, phone numbers and addresses from
+orders. Tell staff to use a screen lock, and make "Log out" refuse to wipe data
+that has not been sent (shown above).
+
+
+13. STOCK AND COUNTER SALES (the part most likely to go wrong)
+--------------------------------------------------------------
+
+Problem: two phones sell the last necklace while both are offline. If each
+phone "sets stock to 4", the shop loses count. So:
+
+RULE 1: a counter sale is an append-only record (a new shop_sales row). Sales
+        never edit anything, so they never conflict.
+RULE 2: the phone never writes a new stock number for a sale. The SERVER
+        subtracts it, once, using the sale row.
+RULE 3: the stock number on screen = last pulled stock minus quantities in
+        sales that are still waiting to be sent from this phone.
+
+Server side: the shop already has functions/decrease-stock. Open
+functions/decrease-stock/src/main.js and check (I have not seen its code):
+  a) which event triggers it (probably orders create)
+  b) it never lets stock go below 0
+  c) it runs only once per row
+Then extend it (or copy it) to also run on:
+  databases.<db>.tables.<shop_sales>.rows.*.create
+and to subtract each item in the sale's "items" JSON. Add a second trigger on
+shop_sales update, so when status changes to "voided" it adds the stock back
+(only if it was not voided before). A row id that already exists cannot be
+created twice, so a retried send can never subtract twice.
+
+Alternative without a function: Appwrite TablesDB has atomic counters
+(decrementRowColumn). They are fine for one-off use, but a function tied to the
+sale row is safer because a retried request cannot subtract twice. Check the
+method names for your SDK version in the Appwrite docs before using them.
+
+Local estimate (src/lib/repo/products.js):
+
+  export async function availableStock(product) {
+    const pending = await db.shop_sales.where("syncStatus").equals("pending").toArray();
+    const sold = pending
+      .filter((s) => s.status !== "voided")
+      .flatMap((s) => JSON.parse(s.items))
+      .filter((i) => i.productId === product.id)
+      .reduce((n, i) => n + i.quantity, 0);
+    return Math.max(0, product.stock - sold);
+  }
+
+Recording a sale (src/lib/repo/shopSales.js)
+
+  import { ID } from "../appwrite";
+  import { getDeviceId } from "../db";
+  import { writeLocalAndQueue } from "../outbox";
+
+  function receiptNumber(deviceId) {
+    // unique even if two phones are offline: date + device + random
+    const d = new Date();
+    const date = [d.getFullYear() % 100, d.getMonth() + 1, d.getDate()]
+      .map((n) => String(n).padStart(2, "0")).join("");
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const code = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => chars[b % chars.length]).join("");
+    return `SH-${date}-${deviceId}-${code}`;
+  }
+
+  export async function recordSale({ lines, paymentMethod, customerName, customerPhone, note, user }) {
+    const id = ID.unique();
+    const deviceId = await getDeviceId();
+    const items = lines.map((l) => ({
+      productId: l.product.id, name: l.product.name, sku: l.product.sku ?? null,
+      color: l.color ?? null, quantity: l.quantity,
+      unitPrice: l.unitPrice, finalPrice: l.finalPrice, lineTotal: l.finalPrice * l.quantity,
+    }));
+    const subtotal = items.reduce((n, i) => n + i.unitPrice * i.quantity, 0);
+    const total = items.reduce((n, i) => n + i.lineTotal, 0);
+
+    const rowData = {
+      receiptNumber: receiptNumber(deviceId),
+      items: JSON.stringify(items),
+      itemCount: items.reduce((n, i) => n + i.quantity, 0),
+      subtotal, discountTotal: subtotal - total, total,
+      paymentMethod,
+      customerName: customerName || null, customerPhone: customerPhone || null, note: note || null,
+      soldAt: new Date().toISOString(), deviceId, createdBy: user.id, status: "completed",
+    };
+    await writeLocalAndQueue({ table: "shop_sales", rowId: id, isNew: true, record: rowData, rowData });
+    return id;
+  }
+
+Prices at the counter: use the prices already saved on the phone. For
+discounts, copy SaleService.bestPrice/priceCart from the shop's sale.js into
+the admin (it is pure code with no Appwrite calls) and feed it the campaigns
+from db.sales, so counter prices match the website. A manual per-line
+discount typed by staff can also be allowed (store the final price per line).
+
+DECISION FOR YOU: product.js treats stock 0 as "not tracked" (maxQuantity falls
+back to 20 and the item is sellable). For real inventory, 0 normally means
+"sold out". Pick one before building:
+  (a) add a boolean column trackStock; stock only counts when true (recommended)
+  (b) keep the current rule; the admin never blocks a sale on stock 0
+Whichever you pick, change the shop's product.js and the decrease-stock
+function to match.
+
+Refunds and mistakes: never delete a sale. Use "Void sale" (status becomes
+"voided"; the function restores stock). The receipt stays in history.
+
+
+14. WEBSITE ORDERS IN THE ADMIN
+-------------------------------
+
+- Orders are created by customers (anonymous guests) on the website. The admin
+  only reads them and updates the fulfilment fields.
+- With the label-admin table permission from 3.3, listRows from the admin
+  returns ALL orders (customers still see only their own).
+- Pull them like any table (section 10). Parse customer and items with the
+  same helper as the shop: TableService.parseJSON (copy it over).
+- Admin edits are small updates sent through the outbox:
+
+    export async function updateOrderStatus(id, patch) {
+      // patch: { status, courier, trackingNumber, cancelReason, paymentStatus,
+      //          confirmedAt, dispatchedAt, deliveredAt, advanceAmount }
+      const existing = await db.orders.get(id);
+      await writeLocalAndQueue({
+        table: "orders", rowId: id, isNew: false,
+        record: { ...existing, ...patch }, rowData: patch,
+      });
+    }
+
+  Allowed statuses (same list as OrderService.STATUSES in the shop):
+  pending, confirmed, processing, dispatched, delivered, cancelled, returned.
+- Set the matching date when the status changes (dispatchedAt, deliveredAt).
+- Cancelled or returned online orders should put stock back. Do that in the
+  same server function (trigger on orders update), not on the phone.
+- The orders table is edited by few people, so "last change wins" is fine.
+  If two admins edit one order offline, the later sync overwrites the earlier;
+  the Sync issues screen can warn when the server row changed after the phone's
+  copy ($updatedAt newer than what the phone last pulled).
+
+
+15. SCREENS AND SMALL PIECES
+----------------------------
+
+15.1 SyncBar (always visible at the top)
+  Shows: Online / Offline, number of waiting changes, last sync time, and a
+  "Sync now" button. Link to "Sync issues" if any line is failed.
+
+    const pending = useLiveQuery(() => db.outbox.where("status").equals("pending").count(), [], 0);
+    const failed  = useLiveQuery(() => db.outbox.where("status").equals("failed").count(), [], 0);
+
+  Use words with colors (design rule: status colors always come with text),
+  for example "Offline - 3 changes saved on this phone".
+
+15.2 Install prompt
+  Chrome on Android fires "beforeinstallprompt". Keep it and show your own
+  "Install app" button (a normal secondary button).
+
+    let deferred;
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferred = e; /* show button */ });
+    // on click: deferred.prompt();
+
+15.3 Update prompt (important for offline apps)
+  A new version downloads in the background; the old one keeps running until
+  the user agrees. Never auto-reload in the middle of a sale.
+
+    import { useRegisterSW } from "virtual:pwa-register/react";
+    const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
+    // if (needRefresh) show "A new version is ready. Update" -> updateServiceWorker(true)
+
+15.4 Suggested screens, in build order
+  Login, Products list (search, filter, archive), Product form (photos),
+  New sale (search/scan, cart, payment, receipt), Sales history (today, void),
+  Orders list and detail, Sync issues, Dashboard (today's sales total, low
+  stock, pending orders; all calculated from Dexie, so it works offline).
+
+15.5 Design
+  Follow websiteGuide.txt section 10: tokens only, Inter or system font,
+  rounded-2xl panels, 44px tap targets, one primary button per section, no
+  motion. Mobile first; large buttons for the sale screen because it is used
+  one-handed at the counter.
+
+
+16. DEPLOY (Cloudflare, same as the shop's wrangler.jsonc)
+----------------------------------------------------------
+
+wrangler.jsonc
+
+  {
+    "name": "bridal-dream-admin",
+    "compatibility_date": "2026-01-01",
+    "assets": {
+      "directory": "./dist",
+      "not_found_handling": "single-page-application"
+    }
+  }
+
+  npm run build
+  npx wrangler deploy
+
+Attach a custom domain, for example admin.yourshop.com, and add exactly that
+hostname as a Web platform in Appwrite (section 3.1). HTTPS is required for
+service workers and install. Optionally restrict who can reach the page with
+Cloudflare Access; the Appwrite login still protects the data either way.
+
+
+17. INSTALL ON THE PHONE
+------------------------
+
+Android (Chrome): open the admin URL, log in once while online, then use the
+in-app "Install app" button or Chrome menu > Install app. Open it once while
+online so the first sync finishes and everything is saved on the phone. After
+that it opens offline from the home screen icon.
+
+iPhone (Safari): Share > Add to Home Screen. iOS can clear site data for apps
+not opened for a long time, so remind staff to open the app at least weekly
+and to sync before a long offline period.
+
+
+18. TEST CHECKLIST (do all of these before using it in the shop)
+----------------------------------------------------------------
+
+Run a production build (npm run build && npm run preview). The service worker
+does not behave like production in "npm run dev".
+
+ 1. Lighthouse > Progressive Web App: installable, no manifest warnings.
+ 2. DevTools > Application > Service Workers: registered and running.
+ 3. Log in, let first sync finish, switch DevTools Network to Offline, reload:
+    the app must open and show products.
+ 4. Offline: create a product with a photo. It appears in the list at once
+    with "waiting to sync". Go online: it appears in the Appwrite console,
+    the photo is in the bucket, the shop website shows it.
+ 5. Offline: record 3 sales. Go online: 3 rows in shop_sales, stock reduced
+    exactly once each.
+ 6. Turn the network off in the MIDDLE of a sync: nothing is lost, nothing is
+    duplicated after reconnecting.
+ 7. Two phones sell the same item offline: both sales are kept, stock drops by
+    both, never below 0.
+ 8. Edit the same product on two phones: later change wins, no crash.
+ 9. Let the session expire (delete the session in the console): the app asks
+    for login and the waiting work is still there afterwards.
+10. Force a rejection (for example a duplicate receipt number): the line goes
+    to Sync issues and the rest keep syncing.
+11. Release a new version: the update prompt appears and works.
+12. Test on a real, low-end Android phone on mobile data and in airplane mode.
+
+
+19. THINGS IN THE EXISTING SHOP CODE TO KEEP IN MIND
+---------------------------------------------------
+
+- AppwriteClient.ensureGuest() creates anonymous sessions. Do not copy it into
+  the admin. The admin always uses an email login.
+- OrderService.makeOrderNumber() is a good model for offline-safe numbers:
+  random characters from a set without look-alike letters. The admin receipt
+  number adds the date and a 4-letter device code on top.
+- The shop's orders.items and orders.customer are JSON strings with length
+  limits (20000 and 2000). shop_sales.items follows the same pattern and
+  limit; stop a sale (or split it) when the JSON is too long.
+- Product images in the shop come from bucket file ids resolved by
+  productService.imageUrl(). If you change how files are named or stored,
+  change both apps.
+- The shop caches discount campaigns for 60 seconds (SaleService.CACHE_MS).
+  The admin reads campaigns from Dexie, so a campaign that ended while the
+  phone was offline must still be re-checked against the current time before
+  it is applied (bestPrice already compares endsAt to Date.now()).
+- The shop's route/path names (src/router/path.js) are not needed in the admin.
+  Make a small paths.js with /login, /products, /sales, /sales/new, /orders.
+- Keep the two apps' Appwrite table columns in sync. Any new product column
+  must be added in appwrite.config.json, in the shop's product.js normalize(),
+  and in the admin's product form.
+
+
+20. BUILD ORDER (a sensible plan)
+---------------------------------
+
+Phase 1 - Skeleton:   Appwrite prep (3), project (4), PWA config (7), install
+                      and offline-open test on a phone.
+Phase 2 - Data core:  Dexie schema (8), outbox (9), sync push + pull (10),
+                      login (12), SyncBar. Test with products only.
+Phase 3 - Products:   list, form, archive, photos (11).
+Phase 4 - Counter:    stock rules and decrease-stock changes (13), New sale
+                      screen, receipt, sales history, void.
+Phase 5 - Orders:     website orders list and status updates (14).
+Phase 6 - Polish:     dashboard, Sync issues screen, update prompt, test
+                      checklist (18), deploy (16), install on shop phones (17).
+
+Do phases 1 and 2 completely before anything else. Once the sync engine is
+trustworthy, every later screen is just "write to Dexie, read from Dexie".

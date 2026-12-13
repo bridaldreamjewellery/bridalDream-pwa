@@ -1,111 +1,137 @@
+@import "tailwindcss";
+
+/* Bridal Dream admin theme: calm, one accent (rose plum), system font.
+   Colors live ONLY here as variables. Components use the Tailwind names
+   (bg-surface, text-muted, bg-accent...), never hex values.
+
+   Theme choice:
+   - Default: light, always. The phone's own dark mode is ignored.
+   - Dark: only when data-theme="dark" is set on <html> (a toggle in Settings
+     will do this later). */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ---------- Light (default) ---------- */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  color-scheme: light;
+  --bg: #fcfaf9;
+  --surface: #ffffff;
+  --surface-alt: #f5f0ee;
+  --border: #e8e0de;
+  --text: #2a2325;
+  --text-muted: #6e6265;
+  --accent: #8e4a5b;
+  --accent-hover: #743a49;
+  --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  --on-accent: #ffffff;
+  --success: #2f7450;
+  --warning: #8a6416;
+  --error: #b3362b;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --overlay: rgb(30 20 22 / 0.45);
+}
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+/* ---------- Dark (only when chosen) ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171314;
+  --surface: #1f1a1b;
+  --surface-alt: #292223;
+  --border: #3a3133;
+  --text: #f5efee;
+  --text-muted: #b8acae;
+  --accent: #dda0b0;
+  --accent-hover: #e8b8c4;
+  --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  --on-accent: #24161a;
+  --success: #6fbf90;
+  --warning: #dcae55;
+  --error: #ea7a6e;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --overlay: rgb(0 0 0 / 0.7);
+}
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* ---------- Tailwind names ---------- */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-overlay: var(--overlay);
+  --shadow-soft: var(--shadow);
+}
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
+@theme {
+  /* System font: nothing to download, so the app stays small and opens offline. */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    /* keeps content clear of the notch and rounded corners when installed */
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    /* stops an accidental pull-down from reloading the app mid-sale */
+    overscroll-behavior-y: contain;
   }
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+  h1, h2, h3 {
+    text-wrap: balance;
   }
-}
 
-body {
-  margin: 0;
-}
-
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
+  a {
+    color: var(--accent);
+    text-decoration: none;
   }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
+
+  ::selection {
+    background: var(--accent-soft);
   }
-}
-p {
-  margin: 0;
-}
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
+  input, select, textarea, button {
+    font: inherit;
+    color: inherit;
+  }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
