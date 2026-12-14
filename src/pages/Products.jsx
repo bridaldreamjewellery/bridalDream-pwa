@@ -1,16 +1,16 @@
-import { Link } from "react-router";
+import { useMemo, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useNavigate } from "react-router";
+import ActionButton from "../ui/custom/buttons/ActionButton";
+import SearchInput from "../ui/custom/inputs/SearchInput";
+import { db } from "../lib/db";
 
-// UI only. Placeholder data: replace with local database data later.
-const rs = (n) => `Rs ${n.toLocaleString("en-PK")}`;
-
-const filters = ["All", "Active", "Archived", "Low stock"];
-const activeFilter = "All";
-
-const products = [
-  { id: "p1", name: "Kundan bridal har set", sku: "HS-014", category: "Har sets", price: 4650, stock: 6, status: "Active", waiting: false },
-  { id: "p2", name: "Pearl mala", sku: "ML-007", category: "Mala", price: 1500, stock: 2, status: "Active", waiting: true },
-  { id: "p3", name: "Gold plated bracelet", sku: "BR-021", category: "Bracelets", price: 850, stock: 0, status: "Active", waiting: false },
-  { id: "p4", name: "Indian kundan set", sku: "KS-003", category: "Kundan sets", price: 3500, stock: 9, status: "Archived", waiting: false },
+const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
+const filters = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+  { value: "low", label: "Low stock" },
 ];
 
 function stockLabel(stock) {
@@ -20,6 +20,24 @@ function stockLabel(stock) {
 }
 
 export default function Products() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const products = useLiveQuery(() => db.products.toArray(), [], []);
+
+  const shown = useMemo(() => {
+    const q = search.toLowerCase();
+    return products.filter((product) => {
+      const matchesSearch = !q || `${product.name} ${product.sku ?? ""}`.toLowerCase().includes(q);
+      const matchesFilter =
+        filter === "all" ||
+        (filter === "active" && product.status === "active") ||
+        (filter === "archived" && product.status === "archived") ||
+        (filter === "low" && product.stock > 0 && product.stock <= 3);
+      return matchesSearch && matchesFilter;
+    });
+  }, [products, search, filter]);
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
       <header className="flex items-end justify-between gap-4">
@@ -27,60 +45,56 @@ export default function Products() {
           <h1 className="text-3xl font-semibold sm:text-4xl">Products</h1>
           <p className="mt-1 text-sm text-muted">{products.length} products on this phone</p>
         </div>
-        <Link
-          to="/products/new"
-          className="flex min-h-11 shrink-0 items-center rounded-xl bg-accent px-5 font-medium text-on-accent transition-colors hover:bg-accent-hover"
-        >
-          Add product
-        </Link>
+        <ActionButton onClick={() => navigate("/products/new")}>Add product</ActionButton>
       </header>
 
-      <input
-        type="search"
-        placeholder="Search by name or SKU"
-        className="min-h-11 w-full rounded-xl border border-border bg-surface px-4 text-base text-text placeholder:text-muted"
-      />
+      <SearchInput value={search} onSearch={setSearch} placeholder="Search by name or SKU" />
 
       <div className="-mx-6 flex gap-2 overflow-x-auto px-6">
-        {filters.map((f) => (
-          <button
-            key={f}
-            type="button"
-            className={`min-h-11 shrink-0 rounded-xl border px-4 text-sm font-medium transition-colors ${
-              f === activeFilter
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border bg-surface hover:bg-accent-soft"
-            }`}
+        {filters.map((item) => (
+          <ActionButton
+            key={item.value}
+            size="sm"
+            variant={filter === item.value ? "primary" : "secondary"}
+            onClick={() => setFilter(item.value)}
           >
-            {f}
-          </button>
+            {item.label}
+          </ActionButton>
         ))}
       </div>
 
-      <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
-        {products.map((p) => {
-          const stock = stockLabel(p.stock);
-          return (
-            <li key={p.id}>
-              <Link to={`/products/${p.id}`} className="flex gap-4 p-4 transition-colors hover:bg-accent-soft">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-xs text-muted">
-                  Photo
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-text">{p.name}</p>
-                  <p className="text-sm text-muted">{p.category}, {p.sku}</p>
-                  <p className={`text-sm ${stock.tone}`}>{stock.text}</p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="font-medium text-text">{rs(p.price)}</p>
-                  {p.status === "Archived" && <p className="text-sm text-muted">Archived</p>}
-                  {p.waiting && <p className="text-sm text-warning">Waiting to sync</p>}
-                </div>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {shown.length === 0 ? (
+        <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No products match this view.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
+          {shown.map((product) => {
+            const stock = stockLabel(product.stock);
+            return (
+              <li key={product.id}>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/products/${product.id}`)}
+                  className="flex w-full gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
+                >
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-xs text-muted">
+                    {product.thumbnail ? "Photo" : "No photo"}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-text">{product.name}</p>
+                    <p className="text-sm text-muted">{product.category}, {product.sku || "No SKU"}</p>
+                    <p className={`text-sm ${stock.tone}`}>{stock.text}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="font-medium text-text">{rs(product.price)}</p>
+                    {product.status === "archived" && <p className="text-sm text-muted">Archived</p>}
+                    {product.syncStatus === "pending" && <p className="text-sm text-warning">Waiting to sync</p>}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

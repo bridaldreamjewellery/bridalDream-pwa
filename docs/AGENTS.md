@@ -22,7 +22,10 @@ brackets, for example [guide 10] = section 10 of that file.
 - react-router v7. Import from `"react-router"` (not `react-router-dom`)
 - react-hook-form + zod + @hookform/resolvers for ALL forms
 - Dexie + dexie-react-hooks for local data (IndexedDB)
-- appwrite (Web SDK) for the backend
+- Appwrite is reached two ways, chosen by the build: directly from the browser
+  in development (`BRIDAL_DREAM_*` in `.env`), and through a Vercel function
+  (`api/[...path].js`, `node-appwrite`) on the live site.
+  **`docs/vercel.md` overrides this file on networking, env variables and hosting.**
 - Tailwind CSS v4 (`@tailwindcss/vite`), tokens from `src/index.css`
 - vite-plugin-pwa for the service worker and manifest
 - lucide-react for icons
@@ -39,8 +42,8 @@ data fetching.
    for data that is on the phone.
 2. **All writes go through `src/lib/repo/*`**, which call `writeLocalAndQueue`
    (local record + outbox line in ONE Dexie transaction) [guide 9].
-3. **Only `src/lib/sync.js` and `src/lib/auth.js` may call Appwrite**
-   (`tablesDB`, `storage`, `account`). Nowhere else.
+3. **Only `src/lib/appwrite.js` (`apiFetch`) and `src/lib/gateway.js` talk to the
+   network**, and only `sync.js` and `auth.js` use them. Components never call them.
 4. **Make IDs on the device** with `ID.unique()`. Pass it as the Appwrite row
    id. This makes retries safe (no duplicate rows).
 5. **Never delete rows.** Products become `status: "archived"`, sales become
@@ -55,15 +58,20 @@ data fetching.
    [guide 13]. On screen, show last pulled stock minus unsent local sales.
 9. **Do not use localStorage/sessionStorage for app data.** Use Dexie. (The
    `meta` table holds small settings.)
-10. **No secrets.** Only public IDs in `.env`, all prefixed `BRIDAL_DREAM_`.
-    Never put an Appwrite API key in the client. Never commit `.env`.
+10. **No Appwrite API key anywhere in the browser code.** The `BRIDAL_DREAM_*`
+    ids live only in the local `.env` (never committed). NEVER set a
+    `BRIDAL_DREAM_*` or `VITE_*` variable in Vercel: the live build must contain
+    no ids. The server-only variables are listed in `docs/vercel.md`.
 11. **Service worker caches the app files and product photos only.** Never
     add runtime caching for Appwrite database or account requests.
-12. **Appwrite SDK calls use object parameters**, like the shop does:
-    `tablesDB.createRow({ databaseId, tableId, rowId, data })`. If you are
-    unsure of a method name or option, check the Appwrite docs. Do not guess.
-13. **Admin login is email + password only.** Never use anonymous sessions or
-    `ensureGuest()` (that is shop-only code).
+12. **Appwrite SDK calls use object parameters**:
+    `tables.createRow({ databaseId, tableId, rowId, data })`. If you are unsure of
+    a method name or option, check the Appwrite docs. Do not guess. The Vercel
+    function only offers the fixed routes it already has: do not turn it into a
+    general proxy.
+13. **Admin login is email + password only.** In gateway mode the session is an
+    HttpOnly cookie: never read, store or send a token from JavaScript. Never use
+    anonymous sessions or `ensureGuest()` (that is shop-only code).
 14. **Money is whole rupees (integers).** Phone numbers use Pakistani format,
     normalised like `OrderService.normalizePhone` in the shop.
 
@@ -93,15 +101,20 @@ Local Dexie tables: products, sales, orders, shop_sales, outbox, blobs, meta
 
 ## Project layout
 
+`websiteFileStructure.txt` lists the files. The project has moved on since it was
+written, so check the real folders before creating anything.
+
 ```
 src/
-  main.jsx  App.jsx  index.css  env.js
-  lib/        appwrite.js  auth.js  db.js  outbox.js  sync.js  net.js
-    repo/     products.js  shopSales.js  orders.js
-  schemas/    product.js  sale.js  login.js     (zod schemas)
-  components/ SyncBar.jsx  InstallPrompt.jsx  UpdatePrompt.jsx  + shared UI
+  main.jsx  App.jsx  index.css
+  lib/        api.js  auth.js  db.js  sync.js  repo.js  backup.js
+  schemas.js  hooks.js                          (zod schemas, small hooks)
+  components/ Layout  SyncBar  PwaPrompts  ui
   pages/      Login  Dashboard  Products  ProductForm  NewSale
-              SalesHistory  Orders  OrderDetail  SyncIssues
+              SalesHistory  Orders  OrderDetail  Settings
+api/
+  [...path].js                                  (the Vercel gateway)
+vercel.json
 ```
 
 Put a new file in the folder that matches its job. Do not create other
@@ -154,8 +167,10 @@ Dashboard placeholder, `vite.config.js` with VitePWA [guide 7], manifest, icons,
 Done when: build passes, Lighthouse says installable, app reloads offline.
 
 **Phase 2: Data core**
-`env.js`, `appwrite.js`, `net.js`, `db.js` [guide 8], `outbox.js` [guide 9],
-`sync.js` [guide 10], `auth.js` [guide 12], SyncBar, UpdatePrompt, InstallPrompt.
+`lib/appwrite.js`, `lib/gateway.js`, `lib/auth.js`, `lib/db.js`, `lib/sync.js` (outbox,
+push, pull and the network-error check live here) and `lib/repo.js` are already
+written for the products, sales (discount campaigns) and orders tables.
+Still to build: SyncBar wiring, PwaPrompts, the login guard in App.jsx.
 Done when: login works online and the app opens offline; a test write goes to
 the outbox offline and reaches Appwrite once online, with no duplicates; a 401
 or network drop loses nothing.
@@ -178,4 +193,4 @@ Done when: an order status changed offline is applied after reconnecting.
 
 **Phase 6: Polish**
 Dashboard (totals calculated from Dexie), Sync issues screen (retry or discard
-failed lines), final test checklist [guide 18], Cloudflare deploy [guide 16].
+failed lines), final test checklist [guide 18], Vercel deploy (see `docs/vercel.md`).

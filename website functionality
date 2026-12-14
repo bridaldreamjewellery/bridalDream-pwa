@@ -1,0 +1,291 @@
+Website Functionality
+=====================
+
+This document explains the functionality added to the PWA and the files that
+support it.
+
+1. Problem that was fixed
+-------------------------
+
+The login page previously sent this request:
+
+    POST /api/login
+
+When the app was running with Vite, `/api/login` did not exist. Vite returned
+`404 Not Found`, even when the email and password were correct. The browser URL
+in the error showed the local Vite address, such as:
+
+    https://192.168.60.105:5173/api/login
+
+The 404 meant that the request never reached Appwrite. It was not a wrong
+password error.
+
+The application now selects its networking mode from the build:
+
+- Local development with `BRIDAL_DREAM_PROJECT_ID` uses the Appwrite Web SDK.
+- Vercel builds without `BRIDAL_DREAM_*` ids use the same-site `/api/*`
+  gateway.
+
+Both modes provide login, session checking, logout, and table synchronization.
+
+2. Added login functionality
+----------------------------
+
+The login flow is:
+
+1. The user enters an email and password on the login page.
+2. `src/lib/auth.js` calls Appwrite's
+   `createEmailPasswordSession({ email, password })`.
+3. Appwrite creates a browser session.
+4. `src/lib/auth.js` calls `account.get()` to retrieve the current user.
+5. The application checks that the user has the `admin` label.
+6. If the user is not an admin, the session is deleted and login is refused.
+7. A small public user object is saved in Dexie for offline use.
+8. The application opens the authenticated routes.
+
+The stored user object contains:
+
+- Appwrite user id
+- name
+- email
+- labels
+
+The password is never stored in Dexie.
+
+3. Added session restore and logout
+-----------------------------------
+
+`checkSession()` performs session restore:
+
+- When the browser is offline, it returns the cached user from Dexie.
+- When the browser is online, it asks Appwrite for the current user.
+- A 401 response means the session is no longer valid, so the cached user is
+  cleared.
+- Network failures can fall back to the cached user.
+- A user without the `admin` label is logged out and rejected.
+
+`logout()`:
+
+- Refuses to log out while pending local changes still exist.
+- Deletes the current Appwrite session.
+- Removes the cached user from Dexie.
+
+This prevents unsent changes from being lost during logout.
+
+4. Added table synchronization
+------------------------------
+
+The synchronization code still uses the existing `/api/tables/...` path
+format. `src/lib/appwrite.js` sends those paths to:
+
+- direct Appwrite SDK calls in development mode, or
+- `src/lib/gateway.js` in Vercel gateway mode.
+
+Supported table operations:
+
+- Pull rows with `GET /api/tables/<table>/rows`
+- Create a row with `POST /api/tables/<table>/rows`
+- Read one row with `GET /api/tables/<table>/rows/<rowId>`
+- Update one row with `PATCH /api/tables/<table>/rows/<rowId>`
+
+The table name is converted to its configured Appwrite table id:
+
+- `products` -> `BRIDAL_DREAM_PRODUCTS_TABLE_ID`
+- `sales` -> `BRIDAL_DREAM_SALES_TABLE_ID`
+- `orders` -> `BRIDAL_DREAM_ORDERS_TABLE_ID`
+
+The database id comes from `BRIDAL_DREAM_DATABASE_ID`.
+
+Pull requests use Appwrite queries for:
+
+- rows updated at or after the saved timestamp
+- ascending update order
+- page size
+- cursor pagination
+
+This allows the PWA to pull only changed rows and continue across multiple
+pages.
+
+5. File responsibilities
+------------------------
+
+src/lib/appwrite.js
+~~~~~~~~~~~~~~~~~~~
+
+This is the central Appwrite and API bridge.
+
+It:
+
+- creates the Appwrite `Client`, `Account`, and `TablesDB` only in direct mode
+- sends requests to `gatewayFetch()` in Vercel gateway mode
+- reads the Appwrite endpoint and project id
+- maps table names to table ids
+- converts `/api/tables/...` requests to Appwrite SDK calls
+- converts Appwrite errors into the application's `ApiError` format
+- keeps `apiFetch()` for any non-table fetch paths
+- exports `ID` for generated record ids
+
+The Appwrite endpoint is read from:
+
+    BRIDAL_DREAM_PROJECT_ENDPOINT
+
+The project id is read from:
+
+    BRIDAL_DREAM_PROJECT_ID
+
+src/lib/auth.js
+~~~~~~~~~~~~~~~
+
+This file controls authentication and cached user data.
+
+It:
+
+- creates an email/password session
+- retrieves the current Appwrite user
+- checks the `admin` label
+- saves a public user object in Dexie
+- restores a session online or offline
+- clears invalid sessions
+- protects logout from pending outbox changes
+
+src/lib/gateway.js
+~~~~~~~~~~~~~~~~~~
+
+This file controls Vercel gateway mode.
+
+It:
+
+- decides whether the build uses direct or gateway mode
+- calls `/api/login`, `/api/me`, and `/api/logout`
+- converts gateway responses into `ApiError`
+- keeps the browser from receiving Appwrite ids or API keys
+
+api/[...path].js
+~~~~~~~~~~~~~~~~
+
+This is the Vercel serverless Appwrite gateway.
+
+It:
+
+- reads server-only Appwrite variables
+- creates the HttpOnly session cookie
+- checks the `admin` label
+- limits table operations to the configured routes
+- applies Appwrite permissions through the session
+
+src/lib/sync.js
+~~~~~~~~~~~~~~~
+
+This file manages local-to-Appwrite synchronization.
+
+It:
+
+- queues local changes in the Dexie outbox
+- pushes pending creates and updates
+- detects duplicate create attempts
+- pulls changed rows from Appwrite
+- preserves rows with local pending changes
+- updates the saved pull timestamp
+- schedules automatic synchronization
+
+The existing sync code still calls `apiFetch()`, but `apiFetch()` now routes
+table requests directly to Appwrite.
+
+src/pages/Login.jsx
+~~~~~~~~~~~~~~~~~~
+
+This is the login form.
+
+It:
+
+- validates email and password input
+- calls `login()` from `src/lib/auth.js`
+- displays login errors
+- navigates to the authenticated application after success
+
+src/App.jsx
+~~~~~~~~~~~
+
+This file controls protected application routes.
+
+It:
+
+- calls `checkSession()` when the application starts
+- shows a loading screen while session checking is in progress
+- redirects unauthenticated users to `/login`
+- starts synchronization after authentication
+- stops synchronization when the authenticated route is left
+
+vite.config.js
+~~~~~~~~~~~~~~
+
+This file configures Vite.
+
+The added setting:
+
+    envPrefix: "BRIDAL_DREAM_"
+
+allows Vite to expose the `BRIDAL_DREAM_*` variables to browser code.
+
+The HTTPS plugin also allows the PWA to run on a local network address such
+as:
+
+    https://192.168.60.105:5173
+
+The old Cloudflare Worker file and `wrangler.jsonc` are not part of the current
+project. Vercel deployment uses `api/[...path].js`.
+
+6. Required environment variables
+---------------------------------
+
+The browser-side direct Appwrite setup requires:
+
+    BRIDAL_DREAM_PROJECT_ENDPOINT
+    BRIDAL_DREAM_PROJECT_ID
+    BRIDAL_DREAM_DATABASE_ID
+    BRIDAL_DREAM_PRODUCTS_TABLE_ID
+    BRIDAL_DREAM_SALES_TABLE_ID
+    BRIDAL_DREAM_ORDERS_TABLE_ID
+
+The `.env` file is ignored by Git. After changing it, restart the Vite server.
+
+Vercel gateway mode requires the server-only variables listed in
+`docs/Vercel.md`. Do not add `BRIDAL_DREAM_*` variables to Vercel.
+
+The Appwrite project must also allow the browser host as a Web platform.
+For local-network testing, add the exact host used by the browser, for example:
+
+    https://192.168.60.105
+
+The port may need to be included according to the Appwrite platform settings.
+
+7. What is different from the previous behavior
+-----------------------------------------------
+
+Before the change:
+
+- login called `/api/login`
+- Vite had no `/api/login` route
+- the browser received a 404
+- the request never reached Appwrite
+
+After the change:
+
+- login calls the Appwrite Account API directly in development mode
+- the browser session is created by Appwrite
+- the user label is checked
+- the user is cached locally
+- table synchronization uses Appwrite SDK calls in development mode
+- Vercel builds use `/api/*` and the serverless gateway
+- the app no longer depends on a Vite `/api` route during development
+
+8. Verification
+---------------
+
+The application was validated with:
+
+    npm run build
+    npm run lint
+
+The build completed successfully. The linter completed with existing
+unrelated warnings in UI files.

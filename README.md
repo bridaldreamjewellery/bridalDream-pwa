@@ -1,18 +1,16 @@
-# React + Vite
+# Bridal Dream Admin PWA
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Offline-first admin app for Bridal Dream jewellery.
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `npm run dev` - local direct-Appwrite development
+- `npm run lint` - run Oxlint
+- `npm run build` - create the production PWA
+- `npm run preview` - preview the production build
 
-## React Compiler
+## Vercel deployment
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
-# bridalDream-pwa
-# bridalDream-pwa
+Deploy this repository to Vercel with the Vite preset. Set the server-only
+variables listed in `docs/Vercel.md` in Vercel Production and Preview.
+Do not add `BRIDAL_DREAM_*` variables to Vercel.

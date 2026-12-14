@@ -10,6 +10,9 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.vercel
+.vite
+coverage
 *.local
 
 # Editor directories and files
@@ -24,4 +27,5 @@ dist-ssr
 *.sw?
 
 .env
-.evn.sample
+.env.*
+!.env.sample

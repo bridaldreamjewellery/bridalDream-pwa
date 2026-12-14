@@ -1,69 +1,86 @@
-import { Link } from "react-router";
+import { useMemo, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useNavigate } from "react-router";
+import ActionButton from "../ui/custom/buttons/ActionButton";
+import SearchInput from "../ui/custom/inputs/SearchInput";
+import { db } from "../lib/db";
+import { parseOrder } from "../lib/repo";
 
-// UI only. Placeholder data: replace with local database data later.
-const rs = (n) => `Rs ${n.toLocaleString("en-PK")}`;
-
-const filters = ["All", "Pending", "Confirmed", "Processing", "Dispatched", "Delivered", "Cancelled"];
-const activeFilter = "All";
-
-const orders = [
-  { id: "o1", number: "BD-261210-K7Q2", customer: "Ayesha Khan", city: "Lahore", items: 2, total: 4650, payment: "Cash on delivery", status: "Pending", date: "10 Dec" },
-  { id: "o2", number: "BD-261209-M3P8", customer: "Sana Malik", city: "Karachi", items: 1, total: 3500, payment: "Advance payment", status: "Confirmed", date: "9 Dec" },
-  { id: "o3", number: "BD-261208-T9R4", customer: "Hira Ali", city: "Islamabad", items: 3, total: 5200, payment: "Cash on delivery", status: "Dispatched", date: "8 Dec" },
-  { id: "o4", number: "BD-261205-P2N6", customer: "Mehwish Raza", city: "Multan", items: 1, total: 850, payment: "Cash on delivery", status: "Cancelled", date: "5 Dec" },
-];
-
+const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
+const filters = ["all", "pending", "confirmed", "processing", "dispatched", "delivered", "cancelled"];
 const pill = {
-  Pending: "bg-warning/10 text-warning",
-  Confirmed: "bg-accent-soft text-accent",
-  Processing: "bg-accent-soft text-accent",
-  Dispatched: "bg-accent-soft text-accent",
-  Delivered: "bg-success/10 text-success",
-  Cancelled: "bg-error/10 text-error",
-  Returned: "bg-error/10 text-error",
+  pending: "bg-warning/10 text-warning",
+  confirmed: "bg-accent-soft text-accent",
+  processing: "bg-accent-soft text-accent",
+  dispatched: "bg-accent-soft text-accent",
+  delivered: "bg-success/10 text-success",
+  cancelled: "bg-error/10 text-error",
+  returned: "bg-error/10 text-error",
 };
 
 export default function Orders() {
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const rows = useLiveQuery(() => db.orders.toArray(), [], []);
+
+  const orders = useMemo(() => {
+    const q = search.toLowerCase();
+    return rows
+      .map(parseOrder)
+      .filter((order) => {
+        const matchesFilter = filter === "all" || order.status === filter;
+        const text = `${order.orderNumber ?? ""} ${order.customer?.name ?? ""} ${order.customer?.city ?? ""}`.toLowerCase();
+        return matchesFilter && (!q || text.includes(q));
+      })
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [rows, search, filter]);
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
       <header>
         <h1 className="text-3xl font-semibold sm:text-4xl">Orders</h1>
-        <p className="mt-1 text-sm text-muted">Orders placed on the website</p>
+        <p className="mt-1 text-sm text-muted">{rows.length} orders on this phone</p>
       </header>
 
+      <SearchInput value={search} onSearch={setSearch} placeholder="Search order or customer" />
       <div className="-mx-6 flex gap-2 overflow-x-auto px-6">
-        {filters.map((f) => (
-          <button
-            key={f}
-            type="button"
-            className={`min-h-11 shrink-0 rounded-xl border px-4 text-sm font-medium transition-colors ${
-              f === activeFilter ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface hover:bg-accent-soft"
-            }`}
-          >
-            {f}
-          </button>
+        {filters.map((value) => (
+          <ActionButton key={value} size="sm" variant={filter === value ? "primary" : "secondary"} onClick={() => setFilter(value)}>
+            {value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)}
+          </ActionButton>
         ))}
       </div>
 
-      <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
-        {orders.map((o) => (
-          <li key={o.id}>
-            <Link to={`/orders/${o.id}`} className="flex items-start justify-between gap-4 p-4 transition-colors hover:bg-accent-soft">
-              <div className="min-w-0">
-                <p className="truncate font-medium text-text">{o.customer}</p>
-                <p className="text-sm text-muted">{o.number}</p>
-                <p className="text-sm text-muted">{o.city}, {o.items} {o.items === 1 ? "item" : "items"}</p>
-                <p className="text-sm text-muted">{o.payment}</p>
-              </div>
-              <div className="shrink-0 space-y-1 text-right">
-                <p className="font-medium text-text">{rs(o.total)}</p>
-                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[o.status]}`}>{o.status}</span>
-                <p className="text-sm text-muted">{o.date}</p>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {orders.length === 0 ? (
+        <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No orders match this view.</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
+          {orders.map((order) => (
+            <li key={order.id}>
+              <button
+                type="button"
+                onClick={() => navigate(`/orders/${order.id}`)}
+                className="flex w-full items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-text">{order.customer?.name || "Customer"}</p>
+                  <p className="text-sm text-muted">{order.orderNumber}</p>
+                  <p className="text-sm text-muted">{order.customer?.city || "No city"}, {order.items?.length ?? 0} items</p>
+                  <p className="text-sm text-muted">{order.paymentMethod || "Payment not set"}</p>
+                </div>
+                <div className="shrink-0 space-y-1 text-right">
+                  <p className="font-medium text-text">{rs(order.total)}</p>
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[order.status] ?? "bg-surface-alt text-muted"}`}>
+                    {order.status}
+                  </span>
+                  <p className="text-sm text-muted">{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""}</p>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

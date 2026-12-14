@@ -1,35 +1,29 @@
-import { Link } from "react-router";
+import { useLiveQuery } from "dexie-react-hooks";
+import { AlertTriangle, BadgePercent, ClipboardList, Package } from "lucide-react";
+import { useNavigate } from "react-router";
+import ActionButton from "../ui/custom/buttons/ActionButton";
+import StatTile from "../ui/graphs/StatTile";
+import { db } from "../lib/db";
+import { parseOrder } from "../lib/repo";
 
-// UI only. Placeholder data: replace with local database data later.
-const rs = (n) => `Rs ${n.toLocaleString("en-PK")}`;
-
-const stats = [
-  { label: "Sales today", value: rs(18450) },
-  { label: "Counter sales", value: "7" },
-  { label: "Orders to handle", value: "3" },
-  { label: "Low stock items", value: "5" },
-];
-
-const lowStock = [
-  { name: "Kundan bridal har set", left: 2 },
-  { name: "Pearl mala", left: 3 },
-  { name: "Gold plated bracelet", left: 1 },
-];
-
-const orders = [
-  { id: "o1", number: "BD-261210-K7Q2", customer: "Ayesha Khan", total: 4650, status: "Pending" },
-  { id: "o2", number: "BD-261209-M3P8", customer: "Sana Malik", total: 3500, status: "Confirmed" },
-  { id: "o3", number: "BD-261208-T9R4", customer: "Hira Ali", total: 850, status: "Pending" },
-];
-
-const pill = {
-  Pending: "bg-warning/10 text-warning",
-  Confirmed: "bg-accent-soft text-accent",
-};
-
+const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
 const panel = "rounded-2xl border border-border bg-surface";
 
 export default function Dashboard() {
+  const navigate = useNavigate();
+  const products = useLiveQuery(() => db.products.toArray(), [], []);
+  const orders = useLiveQuery(() => db.orders.toArray(), [], []);
+  const campaigns = useLiveQuery(() => db.sales.toArray(), [], []);
+  const lowStock = products.filter((product) => product.stock > 0 && product.stock <= 3);
+  const toHandle = orders.map(parseOrder).filter((order) => ["pending", "confirmed", "processing"].includes(order.status));
+  const activeCampaigns = campaigns.filter((campaign) => campaign.active);
+  const stats = [
+    { label: "Active products", value: products.filter((p) => p.status === "active").length, icon: Package },
+    { label: "Low stock items", value: lowStock.length, icon: AlertTriangle },
+    { label: "Orders to handle", value: toHandle.length, icon: ClipboardList },
+    { label: "Active campaigns", value: activeCampaigns.length, icon: BadgePercent },
+  ];
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-8 px-6 py-8">
       <header>
@@ -38,63 +32,65 @@ export default function Dashboard() {
       </header>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {stats.map((s) => (
-          <div key={s.label} className={`${panel} p-4`}>
-            <p className="text-sm text-muted">{s.label}</p>
-            <p className="mt-1 text-2xl font-semibold">{s.value}</p>
-          </div>
+        {stats.map((stat) => (
+          <StatTile
+            key={stat.label}
+            label={stat.label}
+            value={stat.value}
+            icon={stat.icon}
+            format={(number) => number.toLocaleString("en-PK")}
+          />
         ))}
       </section>
 
       <section className="flex flex-col gap-3 sm:flex-row">
-        <Link
-          to="/sales/new"
-          className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-6 font-medium text-on-accent transition-colors hover:bg-accent-hover"
-        >
-          New sale
-        </Link>
-        <Link
-          to="/products/new"
-          className="flex min-h-11 items-center justify-center rounded-xl border border-border px-6 font-medium transition-colors hover:bg-accent-soft"
-        >
-          Add product
-        </Link>
+        <ActionButton onClick={() => navigate("/sales/new")}>New sale</ActionButton>
+        <ActionButton variant="secondary" onClick={() => navigate("/products/new")}>Add product</ActionButton>
+        <ActionButton variant="secondary" onClick={() => navigate("/campaigns")}>Campaigns</ActionButton>
       </section>
 
       <div className="grid gap-8 md:grid-cols-2">
         <section>
           <h2 className="mb-3 text-xl font-semibold">Low stock</h2>
-          <ul className={`${panel} divide-y divide-border`}>
-            {lowStock.map((p) => (
-              <li key={p.name} className="flex min-h-11 items-center justify-between gap-4 px-4 py-3">
-                <span className="truncate">{p.name}</span>
-                <span className="shrink-0 text-sm text-warning">{p.left} left</span>
-              </li>
-            ))}
-          </ul>
+          {lowStock.length === 0 ? (
+            <p className={`${panel} p-4 text-muted`}>No low-stock products.</p>
+          ) : (
+            <ul className={`${panel} divide-y divide-border`}>
+              {lowStock.map((product) => (
+                <li key={product.id} className="flex min-h-11 items-center justify-between gap-4 px-4 py-3">
+                  <span className="truncate">{product.name}</span>
+                  <span className="shrink-0 text-sm text-warning">{product.stock} left</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-xl font-semibold">Orders to handle</h2>
-            <Link to="/orders" className="text-sm font-medium">See all</Link>
+            <ActionButton variant="ghost" size="sm" onClick={() => navigate("/orders")}>See all</ActionButton>
           </div>
-          <ul className={`${panel} divide-y divide-border`}>
-            {orders.map((o) => (
-              <li key={o.id}>
-                <Link to={`/orders/${o.id}`} className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-accent-soft">
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium text-text">{o.customer}</span>
-                    <span className="block text-sm text-muted">{o.number}</span>
-                  </span>
-                  <span className="shrink-0 text-right">
-                    <span className="block text-text">{rs(o.total)}</span>
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[o.status]}`}>{o.status}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {toHandle.length === 0 ? (
+            <p className={`${panel} p-4 text-muted`}>No orders need attention.</p>
+          ) : (
+            <ul className={`${panel} divide-y divide-border`}>
+              {toHandle.slice(0, 5).map((order) => (
+                <li key={order.id}>
+                  <button type="button" onClick={() => navigate(`/orders/${order.id}`)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-accent-soft">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{order.customer?.name || "Customer"}</span>
+                      <span className="block text-sm text-muted">{order.orderNumber}</span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block">{rs(order.total)}</span>
+                      <span className="text-xs text-muted">{order.status}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
     </div>
