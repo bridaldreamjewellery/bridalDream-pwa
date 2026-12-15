@@ -4,47 +4,31 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Controller, useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
-import SearchInput from "../ui/custom/inputs/SearchInput";
+import { Field } from "../ui/custom/inputs/FormField";
+import SearchSelect from "../ui/custom/inputs/SearchSelect";
 import SelectInput from "../ui/custom/inputs/SelectInput";
 import TextInput from "../ui/custom/inputs/TextInput";
 import { getCachedUser } from "../lib/auth";
 import { db } from "../lib/db";
 import { recordSale } from "../lib/repo";
+import { formatDiscount, priceWithSales, rs } from "../lib/sales";
 import { counterSaleSchema } from "../schemas";
+import { PageHeader, PageShell, Panel, StatusPill } from "../components/ui";
 
-const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
 const paymentMethods = ["cash", "card", "transfer", "credit"].map((value) => ({
   value,
   label: value[0].toUpperCase() + value.slice(1),
 }));
 
-function applies(campaign, product) {
-  if (!campaign.active) return false;
-  const now = Date.now();
-  if (campaign.startsAt && Date.parse(campaign.startsAt) > now) return false;
-  if (campaign.endsAt && Date.parse(campaign.endsAt) < now) return false;
-  if (campaign.scope === "category") return campaign.categories?.includes(product.category);
-  if (campaign.scope === "group") return campaign.groups?.includes(product.productGroup);
-  if (campaign.scope === "products") return campaign.productIds?.includes(product.id);
-  return campaign.scope === "all";
-}
+const productLabel = (product) => (product.sku ? `${product.name} — ${product.sku}` : product.name);
 
-function counterPrice(product, campaigns) {
-  let price = Number(product.price || 0);
-  for (const campaign of campaigns.filter((item) => applies(item, product))) {
-    const next =
-      campaign.discountType === "percentage"
-        ? price * (1 - Number(campaign.discountValue) / 100)
-        : price - Number(campaign.discountValue);
-    price = Math.min(price, Math.max(0, Math.round(next)));
-  }
-  return price;
-}
-
+/** Record one counter sale (a product sold in the shop). */
 export default function NewSale() {
   const navigate = useNavigate();
-  const [search, setSearch] = useState("");
-  const [cart, setCart] = useState({});
+  const [category, setCategory] = useState("");
+  const [group, setGroup] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState("");
+
   const products = useLiveQuery(async () => {
     const rows = await db.products.toArray();
     const unsent = await db.shop_sales.where("syncStatus").anyOf(["pending", "failed"]).toArray();
@@ -63,134 +47,157 @@ export default function NewSale() {
       return { ...product, available: Math.max(0, Number(product.stock || 0) - sold) };
     });
   }, [], []);
-  const campaigns = useLiveQuery(() => db.sales.toArray(), [], []);
+  const discounts = useLiveQuery(() => db.sales.toArray(), [], []);
+
   const {
-    control,
-    register,
-    handleSubmit,
-    setError,
+    control, register, handleSubmit, setError, clearErrors,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(counterSaleSchema),
     defaultValues: { paymentMethod: "cash", customerName: "", customerPhone: "", note: "" },
   });
 
-  const shown = useMemo(() => {
-    const q = search.toLowerCase();
-    return products
-      .filter((product) => product.status === "active" && product.inStock !== false)
-      .filter((product) => !q || `${product.name} ${product.sku ?? ""}`.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [products, search]);
-  const lines = Object.values(cart);
-  const total = lines.reduce((sum, line) => sum + counterPrice(line.product, campaigns) * line.quantity, 0);
+  const sellable = useMemo(
+    () => products.filter((p) => p.status === "active" && p.inStock !== false).sort((a, b) => a.name.localeCompare(b.name)),
+    [products],
+  );
+  const categories = useMemo(() => [...new Set(sellable.map((p) => p.category).filter(Boolean))].sort(), [sellable]);
+  const groups = useMemo(
+    () => [...new Set(sellable.filter((p) => !category || p.category === category).map((p) => p.productGroup).filter(Boolean))].sort(),
+    [sellable, category],
+  );
+  const filteredProducts = useMemo(
+    () => sellable.filter((p) => !category || p.category === category).filter((p) => !group || p.productGroup === group),
+    [sellable, category, group],
+  );
+  const productOptions = useMemo(() => filteredProducts.map(productLabel), [filteredProducts]);
 
-  function changeQuantity(product, delta) {
-    setCart((current) => {
-      const old = current[product.id]?.quantity ?? 0;
-      const quantity = Math.min(product.available, Math.max(0, old + delta));
-      if (!quantity) {
-        const next = { ...current };
-        delete next[product.id];
-        return next;
-      }
-      return { ...current, [product.id]: { product, quantity } };
-    });
+  const selectedProduct = sellable.find((p) => p.id === selectedProductId);
+  const priced = selectedProduct ? priceWithSales(selectedProduct, discounts) : { price: 0, applied: [] };
+  const total = priced.price;
+
+  function changeCategory(value) {
+    clearErrors("root");
+    setCategory(value);
+    setGroup("");
+    setSelectedProductId("");
+  }
+  function changeGroup(value) {
+    clearErrors("root");
+    setGroup(value);
+    setSelectedProductId("");
+  }
+  function changeProduct(value) {
+    clearErrors("root");
+    if (!value) return setSelectedProductId("");
+    const product = filteredProducts.find((item) => productLabel(item) === value);
+    if (!product) return;
+    setSelectedProductId(product.id);
+    setCategory(product.category);
+    setGroup(product.productGroup || "");
   }
 
   async function submit(values) {
+    if (!selectedProduct) return setError("root", { message: "Please choose a product." });
+    if (!selectedProduct.available) return setError("root", { message: "This product is sold out." });
     try {
       const user = await getCachedUser();
       await recordSale({
         ...values,
         user,
-        lines: lines.map((line) => ({
-          product: line.product,
-          quantity: line.quantity,
-          unitPrice: line.product.price,
-          finalPrice: counterPrice(line.product, campaigns),
-        })),
+        lines: [{ product: selectedProduct, quantity: 1, unitPrice: selectedProduct.price, finalPrice: total }],
       });
-      navigate("/sales");
+      navigate("/sales/counter");
     } catch (error) {
       setError("root", { message: error?.message ?? "Could not record the sale." });
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
-      <header>
-        <h1 className="text-3xl font-semibold sm:text-4xl">New counter sale</h1>
-        <p className="mt-1 text-sm text-muted">Saved on this phone first and sent when online.</p>
-      </header>
+    <PageShell>
+      <PageHeader
+        back={{ to: "/sales/counter", label: "Back to counter sales" }}
+        title="New counter sale"
+        subtitle="Saved on this phone first and sent when online."
+      />
 
-      <form onSubmit={handleSubmit(submit)} className="grid gap-6 lg:grid-cols-[1fr_22rem]">
-        <section className="space-y-4">
-          <SearchInput value={search} onSearch={setSearch} placeholder="Search product name or SKU" />
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
-            {shown.map((product) => {
-              const quantity = cart[product.id]?.quantity ?? 0;
-              return (
-                <li key={product.id} className="flex items-center gap-3 p-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{product.name}</p>
-                    <p className="text-sm text-muted">{product.sku || "No SKU"} · {rs(counterPrice(product, campaigns))}</p>
-                    <p className={`text-sm ${product.available ? "text-success" : "text-error"}`}>
-                      {product.available ? `${product.available} available` : "Sold out"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <ActionButton
-                      size="sm"
-                      variant="secondary"
-                      disabled={!quantity}
-                      onClick={() => changeQuantity(product, -1)}
-                    >
-                      −
-                    </ActionButton>
-                    <span className="w-6 text-center tabular-nums">{quantity}</span>
-                    <ActionButton
-                      size="sm"
-                      variant="secondary"
-                      disabled={!product.available || quantity >= product.available}
-                      onClick={() => changeQuantity(product, 1)}
-                    >
-                      +
-                    </ActionButton>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+      <form onSubmit={handleSubmit(submit)} className="grid gap-5 sm:gap-6 lg:grid-cols-[1fr_22rem]" noValidate>
+        <Panel title="Choose a product" className="space-y-4">
+          <div className="space-y-4">
+            <Field label="Category" as="div">
+              <SearchSelect options={categories} value={category} onChange={changeCategory} placeholder="Select category" searchPlaceholder="Search categories" creatable={false} aria-label="Category" />
+            </Field>
+            <Field label="Group" optional as="div">
+              <SearchSelect options={groups} value={group} onChange={changeGroup} placeholder="Select group" searchPlaceholder="Search groups" creatable={false} disabled={!category} aria-label="Group" />
+            </Field>
+            <Field label="Product" as="div">
+              <SearchSelect
+                options={productOptions}
+                value={selectedProduct ? productLabel(selectedProduct) : ""}
+                onChange={changeProduct}
+                placeholder="Select product"
+                searchPlaceholder="Search products"
+                creatable={false}
+                disabled={!category}
+                menuMinWidth={280}
+                aria-label="Product"
+              />
+            </Field>
 
-        <section className="space-y-4 rounded-2xl border border-border bg-surface p-6">
-          <h2 className="text-xl font-semibold">Sale details</h2>
-          <Controller
-            name="paymentMethod"
-            control={control}
-            render={({ field }) => (
-              <SelectInput label="Payment method" value={field.value} onChange={field.onChange} options={paymentMethods} />
+            {selectedProduct && (
+              <div className="space-y-3 rounded-xl border border-border bg-surface-alt p-3 min-[360px]:p-4">
+                <div className="min-w-0">
+                  <p className="break-words font-medium">{selectedProduct.name}</p>
+                  <p className="mt-0.5 break-words text-sm text-muted">
+                    {[selectedProduct.sku, selectedProduct.category, selectedProduct.productGroup].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                {priced.applied.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {priced.applied.map((sale) => (
+                      <StatusPill key={sale.id} tone="accent">{sale.title}: {formatDiscount(sale)}</StatusPill>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className={`text-sm ${selectedProduct.available ? "text-success" : "text-error"}`}>
+                    {selectedProduct.available ? `${selectedProduct.available} available` : "Sold out"}
+                  </span>
+                  <span className="text-right">
+                    {total !== Number(selectedProduct.price) && (
+                      <span className="mr-2 text-sm text-muted line-through">{rs(selectedProduct.price)}</span>
+                    )}
+                    <span className="font-semibold">{rs(total)}</span>
+                  </span>
+                </div>
+              </div>
             )}
-          />
-          <TextInput label="Customer name" placeholder="Optional" error={errors.customerName?.message} {...register("customerName")} />
-          <TextInput label="Customer phone" inputMode="tel" placeholder="03xx xxx xxxx" error={errors.customerPhone?.message} {...register("customerPhone")} />
-          <TextInput label="Note" as="textarea" rows={2} placeholder="Optional" error={errors.note?.message} {...register("note")} />
+          </div>
+        </Panel>
 
-          <div className="border-t border-border pt-4">
-            <div className="flex justify-between text-lg font-semibold">
+        <Panel title="Sale details" className="space-y-4 lg:self-start">
+          <div className="space-y-4">
+            <Controller
+              name="paymentMethod"
+              control={control}
+              render={({ field }) => <SelectInput label="Payment method" value={field.value} onChange={field.onChange} options={paymentMethods} />}
+            />
+            <TextInput label="Customer name" placeholder="Optional" error={errors.customerName?.message} {...register("customerName")} />
+            <TextInput label="Customer phone" inputMode="tel" placeholder="03xx xxx xxxx" error={errors.customerPhone?.message} {...register("customerPhone")} />
+            <TextInput label="Note" as="textarea" rows={2} placeholder="Optional" error={errors.note?.message} {...register("note")} />
+
+            <div className="flex items-baseline justify-between gap-4 border-t border-border pt-4 text-lg font-semibold">
               <span>Total</span>
               <span>{rs(total)}</span>
             </div>
-            <p className="mt-1 text-sm text-muted">{lines.reduce((sum, line) => sum + line.quantity, 0)} items</p>
-          </div>
 
-          {errors.root && <p className="text-sm text-error">{errors.root.message}</p>}
-          <ActionButton type="submit" loading={isSubmitting} disabled={!lines.length} className="w-full">
-            Record sale
-          </ActionButton>
-        </section>
+            {errors.root && <p role="alert" className="text-sm text-error">{errors.root.message}</p>}
+            <ActionButton type="submit" loading={isSubmitting} disabled={!selectedProduct || !selectedProduct.available} className="w-full">
+              Create sale
+            </ActionButton>
+          </div>
+        </Panel>
       </form>
-    </div>
+    </PageShell>
   );
 }

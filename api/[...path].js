@@ -35,20 +35,7 @@ const TABLES = {
     idKey: "ORDERS_TABLE_ID",
     create: false, // customers create orders on the website
     update: true,
-    columns: [
-      "status",
-      "paymentStatus",
-      "returnStatus",
-      "advanceAmount",
-      "courier",
-      "trackingNumber",
-      "cancelReason",
-      "adminNotes",
-      "advanceReceivedAt",
-      "confirmedAt",
-      "dispatchedAt",
-      "deliveredAt",
-    ],
+    columns: ["status"],
   },
 };
 

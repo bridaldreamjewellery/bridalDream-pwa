@@ -1,3 +1,4 @@
+// src/schemas.js
 import { z } from "zod";
 
 export const loginSchema = z.object({
@@ -31,26 +32,36 @@ export const productSchema = z.object({
 
 export const orderSchema = z.object({
   status: z.enum(["pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "returned"]),
-  paymentStatus: z.enum(["pending", "advance_requested", "advance_received", "paid", "refunded"]),
-  courier: z.string().trim().max(60),
-  trackingNumber: z.string().trim().max(80),
-  cancelReason: z.string().trim().max(300),
 });
 
-export const campaignSchema = z.object({
-  title: z.string().trim().min(2, "Please enter a title.").max(120),
-  description: z.string().trim().max(500),
-  discountType: z.enum(["percentage", "fixed"]),
-  discountValue: z.coerce.number().int("Please enter a whole number.").min(1),
-  scope: z.literal("all"),
-  startsAt: z.string().min(1, "Please choose a start date."),
-  endsAt: z.string().min(1, "Please choose an end date."),
-  active: z.boolean(),
-});
+/* ---- Sales (discounts). Limits match the Appwrite Sales table. ---- */
+const whole = (message = "Enter a whole number.") =>
+  z.coerce.number({ invalid_type_error: message, error: message }).int(message);
 
-export const counterSaleSchema = z.object({
-  paymentMethod: z.enum(["cash", "card", "transfer", "credit"]),
-  customerName: z.string().trim().max(100),
-  customerPhone: z.string().trim().max(20),
-  note: z.string().trim().max(500),
-});
+export const saleSchema = z
+  .object({
+    title: z.string().trim().min(2, "Enter a name for this sale.").max(120, "Name can be at most 120 characters."),
+    description: z.string().trim().max(500, "Description can be at most 500 characters."),
+    bannerText: z.string().trim().max(160, "Banner text can be at most 160 characters."),
+    badgeLabel: z.string().trim().max(40, "Badge label can be at most 40 characters."),
+    discountType: z.enum(["percentage", "fixed"]),
+    discountValue: whole().min(1, "Enter a discount of at least 1."),
+    minOrderAmount: whole().min(0, "This cannot be negative."),
+    categories: z.array(z.string()),
+    groups: z.array(z.string()),
+    productIds: z.array(z.string()).max(100, "A sale can include at most 100 products."),
+    excludedProductIds: z.array(z.string()),
+    startsAt: z.string().min(1, "Choose a start date."),
+    endsAt: z.string().min(1, "Choose an end date."),
+    active: z.boolean(),
+    stackable: z.boolean(),
+    priority: whole().min(-1000, "Lowest is -1000.").max(1000, "Highest is 1000."),
+  })
+  .superRefine((v, ctx) => {
+    const add = (path, message) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (v.discountType === "percentage" && v.discountValue > 100) add("discountValue", "A percentage cannot be more than 100.");
+    if (v.startsAt && v.endsAt && v.endsAt < v.startsAt) add("endsAt", "The end date must be on or after the start date.");
+    if ((v.categories.length || v.groups.length) && v.productIds.length === 0) {
+      add("productIds", "No products are selected. Choose a different category or group, or pick products.");
+    }
+  });

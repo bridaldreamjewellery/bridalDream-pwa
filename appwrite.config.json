@@ -1,0 +1,693 @@
+{
+  "projectId": "6b1aa3160018a263eed5",
+  "endpoint": "https://sgp.cloud.appwrite.io/v1",
+  "projectName": "Bridal Dream Jewellery",
+  "tablesDB": [
+    {
+      "$id": "6b1aa41e00191df666ec",
+      "name": "Bridal Dream",
+      "enabled": true
+    }
+  ],
+  "tables": [
+    {
+      "$id": "bridal_dream_products_table",
+      "databaseId": "6b1aa41e00191df666ec",
+      "name": "Products",
+      "enabled": true,
+      "rowSecurity": false,
+      "$permissions": [
+        "read(\"any\")",
+        "create(\"label:admin\")",
+        "update(\"label:admin\")",
+        "delete(\"label:admin\")"
+      ],
+      "columns": [
+        {
+          "key": "name",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 150
+        },
+        {
+          "key": "slug",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 160
+        },
+        {
+          "key": "sku",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 60,
+          "default": null
+        },
+        {
+          "key": "description",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 4000,
+          "default": null
+        },
+        {
+          "key": "category",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 80
+        },
+        {
+          "key": "productGroup",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 80,
+          "default": null
+        },
+        {
+          "key": "tags",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 40
+        },
+        {
+          "key": "price",
+          "type": "integer",
+          "required": true,
+          "array": false,
+          "min": 0,
+          "max": 100000000
+        },
+        {
+          "key": "compareAtPrice",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 100000000,
+          "default": null
+        },
+        {
+          "key": "colors",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 40
+        },
+        {
+          "key": "material",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 100,
+          "default": null
+        },
+        {
+          "key": "sizeInfo",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 100,
+          "default": null
+        },
+        {
+          "key": "thumbnail",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 255,
+          "default": null
+        },
+        {
+          "key": "images",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 255
+        },
+        {
+          "key": "stock",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 100000000,
+          "default": 0
+        },
+        {
+          "key": "inStock",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": true
+        },
+        {
+          "key": "featured",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": false
+        },
+        {
+          "key": "newArrival",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": false
+        },
+        {
+          "key": "returnable",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": false
+        },
+        {
+          "key": "returnWindowDays",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 60,
+          "default": 0
+        },
+        {
+          "key": "status",
+          "type": "string",
+          "format": "enum",
+          "elements": [
+            "active",
+            "draft",
+            "archived"
+          ],
+          "required": false,
+          "array": false,
+          "default": "active"
+        },
+        {
+          "key": "sortOrder",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": -100000,
+          "max": 100000000,
+          "default": 0
+        }
+      ],
+      "indexes": [
+        {
+          "key": "slug_unique",
+          "type": "unique",
+          "columns": [
+            "slug"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "sku_unique",
+          "type": "unique",
+          "columns": [
+            "sku"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "category_idx",
+          "type": "key",
+          "columns": [
+            "category"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "group_idx",
+          "type": "key",
+          "columns": [
+            "productGroup"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "status_idx",
+          "type": "key",
+          "columns": [
+            "status"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "featured_idx",
+          "type": "key",
+          "columns": [
+            "featured"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "price_idx",
+          "type": "key",
+          "columns": [
+            "price"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "name_search",
+          "type": "fulltext",
+          "columns": [
+            "name"
+          ],
+          "orders": [],
+          "lengths": []
+        }
+      ]
+    },
+    {
+      "$id": "bridal_dream_sales_table",
+      "databaseId": "6b1aa41e00191df666ec",
+      "name": "Sales",
+      "enabled": true,
+      "rowSecurity": false,
+      "$permissions": [
+        "read(\"any\")",
+        "create(\"label:admin\")",
+        "update(\"label:admin\")",
+        "delete(\"label:admin\")"
+      ],
+      "columns": [
+        {
+          "key": "title",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 120
+        },
+        {
+          "key": "description",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 500,
+          "default": null
+        },
+        {
+          "key": "bannerText",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 160,
+          "default": null
+        },
+        {
+          "key": "badgeLabel",
+          "type": "string",
+          "required": false,
+          "array": false,
+          "size": 40,
+          "default": null
+        },
+        {
+          "key": "discountType",
+          "type": "string",
+          "format": "enum",
+          "elements": [
+            "percentage",
+            "fixed"
+          ],
+          "required": true,
+          "array": false
+        },
+        {
+          "key": "discountValue",
+          "type": "integer",
+          "required": true,
+          "array": false,
+          "min": 1,
+          "max": 100000000
+        },
+        {
+          "key": "scope",
+          "type": "string",
+          "format": "enum",
+          "elements": [
+            "all",
+            "category",
+            "group",
+            "products"
+          ],
+          "required": true,
+          "array": false
+        },
+        {
+          "key": "categories",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 80
+        },
+        {
+          "key": "groups",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 80
+        },
+        {
+          "key": "productIds",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 36
+        },
+        {
+          "key": "excludedProductIds",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 36
+        },
+        {
+          "key": "minOrderAmount",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 100000000,
+          "default": 0
+        },
+        {
+          "key": "startsAt",
+          "type": "datetime",
+          "required": true,
+          "array": false
+        },
+        {
+          "key": "endsAt",
+          "type": "datetime",
+          "required": true,
+          "array": false
+        },
+        {
+          "key": "active",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": true
+        },
+        {
+          "key": "stackable",
+          "type": "boolean",
+          "required": false,
+          "array": false,
+          "default": false
+        },
+        {
+          "key": "priority",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": -1000,
+          "max": 1000,
+          "default": 0
+        }
+      ],
+      "indexes": [
+        {
+          "key": "active_idx",
+          "type": "key",
+          "columns": [
+            "active"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "starts_idx",
+          "type": "key",
+          "columns": [
+            "startsAt"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "ends_idx",
+          "type": "key",
+          "columns": [
+            "endsAt"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "scope_idx",
+          "type": "key",
+          "columns": [
+            "scope"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        }
+      ]
+    },
+    {
+      "$id": "bridal_dream_orders_table",
+      "databaseId": "6b1aa41e00191df666ec",
+      "name": "Orders",
+      "enabled": true,
+      "rowSecurity": true,
+      "$permissions": [
+        "create(\"any\")",
+        "read(\"label:admin\")",
+        "update(\"label:admin\")",
+        "delete(\"label:admin\")"
+      ],
+      "columns": [
+        {
+          "key": "orderNumber",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 24
+        },
+        {
+          "key": "customer",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 2000
+        },
+        {
+          "key": "items",
+          "type": "string",
+          "required": true,
+          "array": false,
+          "size": 20000
+        },
+        {
+          "key": "itemCount",
+          "type": "integer",
+          "required": true,
+          "array": false,
+          "min": 1,
+          "max": 1000
+        },
+        {
+          "key": "subtotal",
+          "type": "integer",
+          "required": true,
+          "array": false,
+          "min": 0,
+          "max": 100000000
+        },
+        {
+          "key": "discountTotal",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 100000000,
+          "default": 0
+        },
+        {
+          "key": "deliveryCharge",
+          "type": "integer",
+          "required": false,
+          "array": false,
+          "min": 0,
+          "max": 100000000,
+          "default": 0
+        },
+        {
+          "key": "total",
+          "type": "integer",
+          "required": true,
+          "array": false,
+          "min": 0,
+          "max": 100000000
+        },
+        {
+          "key": "appliedSaleIds",
+          "type": "string",
+          "required": false,
+          "array": true,
+          "size": 36
+        },
+        {
+          "key": "paymentMethod",
+          "type": "string",
+          "format": "enum",
+          "elements": [
+            "cod",
+            "advance"
+          ],
+          "required": true,
+          "array": false
+        },
+        {
+          "key": "status",
+          "type": "string",
+          "format": "enum",
+          "elements": [
+            "pending",
+            "confirmed",
+            "processing",
+            "dispatched",
+            "delivered",
+            "cancelled",
+            "returned"
+          ],
+          "required": false,
+          "array": false,
+          "default": "confirmed"
+        }
+      ],
+      "indexes": [
+        {
+          "key": "orderNumber_unique",
+          "type": "unique",
+          "columns": [
+            "orderNumber"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        },
+        {
+          "key": "status_idx",
+          "type": "key",
+          "columns": [
+            "status"
+          ],
+          "orders": [
+            "ASC"
+          ],
+          "lengths": []
+        }
+      ]
+    }
+  ],
+  "buckets": [
+    {
+      "$id": "6b1aa48f00139d34a84e",
+      "name": "Product images",
+      "enabled": true,
+      "fileSecurity": false,
+      "$permissions": [
+        "read(\"any\")",
+        "create(\"label:admin\")",
+        "update(\"label:admin\")",
+        "delete(\"label:admin\")"
+      ],
+      "maximumFileSize": 5000000,
+      "allowedFileExtensions": [
+        "jpg",
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "compression": "none",
+      "encryption": false,
+      "antivirus": true
+    }
+  ],
+  "functions": [
+    {
+      "$id": "decrease-stock",
+      "name": "decrease-stock",
+      "runtime": "node-22",
+      "execute": [],
+      "events": [
+        "databases.6b1aa41e00191df666ec.tables.bridal_dream_orders_table.rows.*.create"
+      ],
+      "timeout": 15,
+      "enabled": true,
+      "logging": true,
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "scopes": [
+        "rows.read",
+        "rows.write"
+      ],
+      "path": "functions/decrease-stock"
+    },
+    {
+      "$id": "notify-order",
+      "name": "notify-order",
+      "runtime": "node-22",
+      "execute": [
+        "any"
+      ],
+      "events": [
+        "databases.6b1aa41e00191df666ec.tables.bridal_dream_orders_table.rows.*.create"
+      ],
+      "timeout": 30,
+      "enabled": true,
+      "logging": true,
+      "entrypoint": "src/main.js",
+      "commands": "npm install",
+      "scopes": [
+        "rows.read",
+        "messages.write",
+        "users.read",
+        "targets.read"
+      ],
+      "path": "functions/notify-order"
+    }
+  ]
+}

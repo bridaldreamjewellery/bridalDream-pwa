@@ -1,17 +1,16 @@
+// src/App.jsx
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router";
 import Layout from "./components/Layout";
 import PwaPrompts from "./components/PwaPrompts";
-import CampaignForm from "./pages/CampaignForm";
-import Campaigns from "./pages/Campaigns";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
-import NewSale from "./pages/NewSale";
 import OrderDetail from "./pages/OrderDetail";
 import Orders from "./pages/Orders";
 import ProductForm from "./pages/ProductForm";
 import Products from "./pages/Products";
-import SalesHistory from "./pages/SalesHistory";
+import SaleForm from "./pages/SaleForm";
+import Sales from "./pages/Sales";
 import Settings from "./pages/Settings";
 import { checkSession } from "./lib/auth";
 import { startSync } from "./lib/sync";
@@ -58,33 +57,34 @@ function App() {
     <>
       <BrowserRouter>
         <Routes>
-        {/* Full screen, no navigation bar */}
-        <Route path="/login" element={<Login />} />
+          {/* Full screen, no navigation bar */}
+          <Route path="/login" element={<Login />} />
 
-        {/* Everything else shares the Layout and requires a staff session. */}
-        <Route element={<AuthGate />}>
-          <Route element={<Layout />}>
-            <Route index element={<Dashboard />} />
+          {/* Everything else shares the Layout and requires a staff session. */}
+          <Route element={<AuthGate />}>
+            <Route element={<Layout />}>
+              <Route index element={<Dashboard />} />
 
-            <Route path="products" element={<Products />} />
-            <Route path="products/new" element={<ProductFormRoute />} />
-            <Route path="products/:id" element={<ProductFormRoute />} />
+              <Route path="products" element={<Products />} />
+              <Route path="products/new" element={<ProductFormRoute />} />
+              <Route path="products/:id" element={<ProductFormRoute />} />
 
-            <Route path="sales" element={<SalesHistory />} />
-            <Route path="sales/new" element={<NewSale />} />
+              <Route path="sales" element={<Sales />} />
+              <Route path="sales/new" element={<SaleForm />} />
 
-            <Route path="campaigns" element={<Campaigns />} />
-            <Route path="campaigns/new" element={<CampaignForm />} />
+              {/* Old addresses still land in the right place */}
+              <Route path="campaigns/*" element={<Navigate to="/sales" replace />} />
+              <Route path="sales/counter/*" element={<Navigate to="/sales" replace />} />
 
-            <Route path="orders" element={<Orders />} />
-            <Route path="orders/:id" element={<OrderDetail />} />
+              <Route path="orders" element={<Orders />} />
+              <Route path="orders/:id" element={<OrderDetail />} />
 
-            <Route path="settings" element={<Settings />} />
+              <Route path="settings" element={<Settings />} />
+            </Route>
           </Route>
-        </Route>
 
-        {/* Any unknown address goes home */}
-        <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Any unknown address goes home */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
       <PwaPrompts />

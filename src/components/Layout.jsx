@@ -70,12 +70,12 @@ function TabLink({ link, active }) {
     <Link
       to={link.to}
       aria-current={active ? "page" : undefined}
-      className={`relative z-10 flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs transition-colors ${
+      className={`relative z-10 flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] transition-colors min-[360px]:text-xs ${
         active ? "font-semibold text-accent" : "text-muted hover:text-text"
       }`}
     >
       <link.Icon size={20} aria-hidden="true" />
-      {link.label}
+      <span className="max-w-full truncate">{link.label}</span>
     </Link>
   );
 }
@@ -245,7 +245,7 @@ export default function Layout() {
       {/* Small screens: floating bar, not touching the screen edges */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md rounded-2xl border border-border bg-bg shadow-soft lg:hidden"
+        className="fixed inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] min-[360px]:inset-x-4 min-[360px]:bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md rounded-2xl border border-border bg-bg shadow-soft lg:hidden"
       >
         <div className="relative p-1">
           {active >= 0 && (

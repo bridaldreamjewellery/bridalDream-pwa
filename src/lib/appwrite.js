@@ -1,5 +1,5 @@
 import { Account, Client, ID, Query, Storage, TablesDB } from "appwrite";
-import config from "../env";
+import config from "../../env/var";
 import { gatewayFetch, gatewayUpload, USE_GATEWAY } from "./gateway";
 
 export let account;
@@ -7,12 +7,17 @@ export let tablesDB;
 export let storage;
 
 const databaseId = config.databaseId;
-const tableIds = config.tables;
+const tableIds = {
+  products: config.products_tableId,
+  sales: config.sales_tableId,
+  orders: config.orders_tableId,
+  shop_sales: config.shop_sales_tableId,
+};
 const bucketId = config.bucketId;
 
 if (!USE_GATEWAY) {
   const client = new Client()
-    .setEndpoint(config.endpoint)
+    .setEndpoint(config.projectEndPoint)
     .setProject(config.projectId);
   account = new Account(client);
   tablesDB = new TablesDB(client);
@@ -134,7 +139,7 @@ export async function uploadFile(fileId, blob, name = "photo.webp") {
 export function fileUrl(fileId) {
   if (!fileId) return null;
   if (USE_GATEWAY) return `/api/files/${fileId}`;
-  return `${config.endpoint}/storage/buckets/${bucketId}/files/${fileId}/view?project=${config.projectId}`;
+  return `${config.projectEndPoint}/storage/buckets/${bucketId}/files/${fileId}/view?project=${config.projectId}`;
 }
 
 export { ID };

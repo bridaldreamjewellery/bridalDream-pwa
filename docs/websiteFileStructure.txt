@@ -1,84 +1,87 @@
-BRIDAL DREAM ADMIN PWA - CURRENT FILE STRUCTURE
-================================================
+BRIDAL DREAM PWA - WEBSITE FILE STRUCTURE
+========================================
 
-This file describes the files that currently exist in the project. It should
-be updated whenever a source file is added, removed, renamed, or moved.
+Updated: 2026-12-15
 
-Root
------
+This tree reflects the current workspace. Generated directories such as
+node_modules/ and dist/ are intentionally omitted.
 
-PWA/
-|-- .env                         ignored; local Appwrite public identifiers
-|-- .env.sample                  template for local Appwrite identifiers
-|-- .gitignore                   Git ignore rules
-|-- .oxlintrc.json               Oxlint configuration
-|-- README.md                    project notes
-|-- index.html                   Vite HTML entry
-|-- package.json                 dependencies and scripts
-|-- package-lock.json            locked dependency versions
-|-- vercel.json                  Vercel SPA rewrite, API cache policy, and
-|                                 service-worker cache headers
-|-- vite.config.js               Vite, PWA, BRIDAL_DREAM_ env prefix,
-|                                 and HTTPS development plugin
-|-- website functionality        explanation of login, session, sync, and
-|                                 relevant project files
+bridalDream-pwa/
+|
+|-- .env
+|-- .env.sample
+|-- .gitignore
+|-- .oxlintrc.json
+|-- README.md
+|-- appwrite.config.json
+|-- index.html
+|-- package.json
+|-- package-lock.json
+|-- vercel.json
+|-- vite.config.js
+|-- website functionality
+|
 |-- api/
-|   `-- [...path].js             Vercel serverless Appwrite gateway
+|   `-- [...path].js
+|
 |-- docs/
-|   |-- AGENTS.md                project rules and architecture
-|   |-- Vercel.md                Vercel gateway and environment instructions
-|   |-- pwaGuide.txt             full implementation guide
-|   `-- websiteFileStructure.txt this file
+|   |-- AGENTS.md
+|   |-- pwaGuide.txt
+|   |-- Vercel.md
+|   `-- websiteFileStructure.txt
+|
 |-- env/
-|   `-- var.js                   older environment-variable export
+|   `-- var.js
+|
 |-- public/
-|   |-- _headers                 cache-control header notes
-|   |-- favicon.ico              current favicon
-|   |-- pwa-192.png              install icon
-|   |-- pwa-512.png              install icon
-|   `-- pwa-maskable-512.png     maskable install icon
+|   |-- _headers
+|   |-- favicon.ico
+|   |-- pwa-192.png
+|   |-- pwa-512.png
+|   `-- pwa-maskable-512.png
+|
 `-- src/
-    |-- main.jsx                 React entry point
-    |-- App.jsx                  router and authenticated route guard
-    |-- env.js                   public Appwrite identifier configuration
-    |-- hooks.js                 shared hook placeholders
-    |-- index.css                Tailwind and design tokens
-    |-- schemas.js               Zod validation schemas
+    |-- App.jsx
+    |-- hooks.js
+    |-- index.css
+    |-- main.jsx
+    |-- schemas.js
+    |
     |-- components/
-    |   |-- Layout.jsx           authenticated page shell
-    |   |-- PwaPrompts.jsx       install and update prompts
-    |   |-- SyncBar.jsx          sync status and manual sync control
-    |   |-- formUi.jsx           shared product-form controls
-    |   |-- ProductPicker.jsx    existing-product copy picker
-    |   `-- ui.jsx               shared UI component placeholders
+    |   |-- formUi.jsx
+    |   |-- Layout.jsx
+    |   |-- productForm.css
+    |   |-- ProductPicker.jsx
+    |   |-- PwaPrompts.jsx
+    |   |-- SyncBar.jsx
+    |   `-- ui.jsx
+    |
     |-- lib/
-    |   |-- appwrite.js          direct Appwrite client, table/storage adapter,
-    |   |                         gateway switch, and apiFetch
-    |   |-- auth.js              login, session restore, cached user,
-    |   |                         and logout
-    |   |-- backup.js            OPFS backup placeholder
-    |   |-- db.js                Dexie schema, shop sales, files, and local tables
-    |   |-- entityColors.js      entity color helpers
-    |   |-- env.js               compatibility export for src/env.js
-    |   |-- files.js             photo resize, local blob storage, and upload queue
-    |   |-- gateway.js           same-site /api request adapter and
-    |   |                         gatewayAuth
-    |   |-- imageOptimizer.js    image validation and resize helper
-    |   |-- repo.js              validated local writes and outbox queueing
-    |   |-- sync.js              push, pull, retry, and sync scheduling
-    |   `-- textCase.js          title-case helper for searchable choices
+    |   |-- appwrite.js
+    |   |-- auth.js
+    |   |-- backup.js
+    |   |-- db.js
+    |   |-- entityColors.js
+    |   |-- files.js
+    |   |-- gateway.js
+    |   |-- imageOptimizer.js
+    |   |-- repo.js
+    |   |-- sync.js
+    |   `-- textCase.js
+    |
     |-- pages/
-    |   |-- Login.jsx            email/password login form
-    |   |-- Dashboard.jsx        dashboard screen
-    |   |-- Products.jsx         product list
-    |   |-- ProductForm.jsx      create/edit product form
-    |   |-- NewSale.jsx          counter sale form
-    |   |-- SalesHistory.jsx     counter sale history
-    |   |-- CampaignForm.jsx     discount campaign form
-    |   |-- Campaigns.jsx        discount campaign list
-    |   |-- Orders.jsx           website order list
-    |   |-- OrderDetail.jsx      one order and status updates
-    |   `-- Settings.jsx         settings and logout
+    |   |-- CampaignForm.jsx
+    |   |-- Campaigns.jsx
+    |   |-- Dashboard.jsx
+    |   |-- Login.jsx
+    |   |-- NewSale.jsx
+    |   |-- OrderDetail.jsx
+    |   |-- Orders.jsx
+    |   |-- ProductForm.jsx
+    |   |-- Products.jsx
+    |   |-- SalesHistory.jsx
+    |   `-- Settings.jsx
+    |
     `-- ui/
         |-- art/
         |   `-- images/
@@ -92,23 +95,29 @@ PWA/
         |       |-- ProductsArt.jsx
         |       |-- ProfileArt.jsx
         |       `-- TermsArt.jsx
+        |
         |-- custom/
         |   |-- AppIcon.jsx
         |   |-- appIconName.js
-        |   |-- Icons/
-        |   |   |-- Icons.jsx
-        |   |   `-- SuccessTick.jsx
+        |   |
         |   |-- buttons/
         |   |   |-- ActionButton.jsx
         |   |   |-- DualCombination.jsx
         |   |   |-- RoundedWithIcon.jsx
         |   |   `-- SimpleButton.jsx
+        |   |
         |   |-- controls/
         |   |   `-- ThemeToggle.jsx
+        |   |
+        |   |-- Icons/
+        |   |   |-- Icons.jsx
+        |   |   `-- SuccessTick.jsx
+        |   |
         |   |-- inputs/
         |   |   |-- DatePicker.jsx
         |   |   |-- FormField.jsx
         |   |   |-- ImageUploader.jsx
+        |   |   |-- inputStyles.js
         |   |   |-- SearchInput.jsx
         |   |   |-- SearchSelect.jsx
         |   |   |-- Segmented.jsx
@@ -119,20 +128,24 @@ PWA/
         |   |   |-- TagInput.jsx
         |   |   |-- TextInput.jsx
         |   |   |-- TimePicker.jsx
-        |   |   |-- inputStyles.js
         |   |   `-- useDropdownPosition.js
+        |   |
         |   |-- logo/
         |   |   |-- Logo.jsx
         |   |   `-- logo.svg
+        |   |
         |   |-- modal/
         |   |   |-- ConfirmDialog.jsx
         |   |   |-- Drawer.jsx
         |   |   `-- Modal.jsx
+        |   |
         |   |-- motion/
         |   |   |-- CountUp.jsx
         |   |   `-- useScrollLock.js
+        |   |
         |   `-- tooltip/
         |       `-- Tooltip.jsx
+        |
         `-- graphs/
             |-- BarChart.jsx
             |-- CardMoney.jsx
@@ -141,51 +154,7 @@ PWA/
             |-- FormattedValue.jsx
             |-- HeatmapCalendar.jsx
             |-- Histogram.jsx
+            |-- index.js
             |-- StatTile.jsx
             |-- TrendGraph.jsx
-            |-- index.js
             `-- utils.js
-
-Networking modes
-----------------
-
-The app supports two modes selected by
-`!import.meta.env.BRIDAL_DREAM_PROJECT_ID`:
-
-1. Direct development mode
-   - `BRIDAL_DREAM_PROJECT_ID` exists in `.env`.
-   - `src/lib/appwrite.js` creates the browser Appwrite client.
-   - Login, session restore, logout, and table sync use the Appwrite Web SDK.
-
-2. Vercel gateway mode
-   - No `BRIDAL_DREAM_*` project id is included in the Vercel build.
-   - `src/lib/appwrite.js` sends table requests through `src/lib/gateway.js`.
-   - `src/lib/auth.js` sends login/session/logout requests through
-     `src/lib/gateway.js`.
-   - `api/[...path].js` executes the server-side Appwrite gateway.
-
-Do not add Appwrite ids or API keys to the Vercel build. The server-only
-variables are listed in `docs/Vercel.md`.
-
-Removed or obsolete files
--------------------------
-
-- `wrangler.jsonc` was removed because this project now deploys on Vercel.
-- `src/lib/index.js` was the old Cloudflare Worker copy and is no longer
-  present.
-- `public/favicon.svg` and `public/icons.svg` were removed; the current favicon
-  is `public/favicon.ico`.
-- The old root `websiteFileStructure.txt` was replaced by this file under
-  `docs/`.
-
-Files that are currently placeholders
--------------------------------------
-
-- `src/env.js` is the active public environment configuration.
-- `src/lib/env.js` re-exports that configuration for compatibility.
-- `src/hooks.js` contains shared hook comments but no hook implementation.
-- `src/lib/backup.js` contains backup comments but no backup implementation.
-- `src/components/ui.jsx` contains shared UI comments but no components.
-
-These placeholders are listed so future work does not accidentally create
-duplicate files.

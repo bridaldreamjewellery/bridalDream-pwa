@@ -1,5 +1,6 @@
+// src/lib/repo.js
 import { ID } from "./appwrite";
-import { db, getDeviceId } from "./db";
+import { db } from "./db";
 import { stageImages } from "./files";
 import { writeLocalAndQueue } from "./sync";
 
@@ -24,9 +25,6 @@ export const PRODUCT_STATUSES = ["active", "draft", "archived"];
 export const DISCOUNT_TYPES = ["percentage", "fixed"];
 export const SALE_SCOPES = ["all", "category", "group", "products"];
 export const ORDER_STATUSES = ["pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "returned"];
-export const PAYMENT_STATUSES = ["pending", "advance_requested", "advance_received", "paid", "refunded"];
-export const RETURN_STATUSES = ["none", "requested", "approved", "received", "refunded"];
-export const COUNTER_PAYMENT_METHODS = ["cash", "card", "transfer", "credit"];
 
 const MAX_INT = 100_000_000;
 
@@ -206,11 +204,11 @@ export const archiveProduct = (id) => setProductStatus(id, "archived");
 export const restoreProduct = (id) => setProductStatus(id, "active");
 
 /* ------------------------------------------------------------------ */
-/* Discount campaigns  (table: sales)                                  */
-/* Not the same thing as counter sales: these are the shop's offers.   */
+/* Sales  (table: sales)                                               */
+/* The shop's discounts.                                               */
 /* ------------------------------------------------------------------ */
 
-function cleanCampaign(input, existing) {
+function cleanSale(input, existing) {
   const m = { ...existing, ...input };
 
   const title = line(m.title, 120);
@@ -224,9 +222,9 @@ function cleanCampaign(input, existing) {
   }
 
   const scope = oneOf(m.scope, SALE_SCOPES, "scope", "Please choose what the sale applies to.");
-  const categories = scope === "category" ? list(m.categories, 80) : [];
-  const groups = scope === "group" ? list(m.groups, 80) : [];
-  const productIds = scope === "products" ? list(m.productIds, 36) : [];
+    const categories = list(m.categories, 80);
+  const groups = list(m.groups, 80);
+  const productIds = scope === "products" ? list(m.productIds, 36, 100) : [];
   if (scope === "category" && !categories.length) throw new RepoError("Choose at least one category.", "categories");
   if (scope === "group" && !groups.length) throw new RepoError("Choose at least one group.", "groups");
   if (scope === "products" && !productIds.length) throw new RepoError("Choose at least one product.", "productIds");
@@ -258,13 +256,13 @@ function cleanCampaign(input, existing) {
   };
 }
 
-/** Creates a discount campaign (no `id`) or edits one (with its `id`). Returns its id. */
-export async function saveCampaign(input) {
+/** Creates a sale (no `id`) or edits one (with its `id`). Returns its id. */
+export async function saveSale(input) {
   const existing = input.id ? await db.sales.get(input.id) : null;
   if (input.id && !existing) throw new RepoError("This sale is not on this phone.");
 
   const id = existing?.id ?? ID.unique();
-  const data = cleanCampaign(input, existing);
+  const data = cleanSale(input, existing);
 
   if (!existing) {
     await writeLocalAndQueue({ table: "sales", rowId: id, isNew: true, data });
@@ -278,8 +276,8 @@ export async function saveCampaign(input) {
   return id;
 }
 
-/** Campaigns are switched off, never deleted. */
-export const setCampaignActive = (id, active) => saveCampaign({ id, active });
+/** Sales are switched off, never deleted. */
+export const setSaleActive = (id, active) => saveSale({ id, active });
 
 /* ------------------------------------------------------------------ */
 /* Counter sales  (table: shop_sales)                                  */
@@ -390,49 +388,22 @@ export async function voidSale(id) {
 /* fulfilment columns below.                                           */
 /* ------------------------------------------------------------------ */
 
-const ORDER_DATES = ["advanceReceivedAt", "confirmedAt", "dispatchedAt", "deliveredAt"];
-
 function cleanOrderPatch(patch) {
   const next = {};
 
   if ("status" in patch) next.status = oneOf(patch.status, ORDER_STATUSES, "status", "Please choose a valid order status.");
-  if ("paymentStatus" in patch) next.paymentStatus = oneOf(patch.paymentStatus, PAYMENT_STATUSES, "paymentStatus", "Please choose a valid payment status.");
-  if ("returnStatus" in patch) next.returnStatus = oneOf(patch.returnStatus, RETURN_STATUSES, "returnStatus", "Please choose a valid return status.");
-
-  if ("advanceAmount" in patch) next.advanceAmount = int(patch.advanceAmount, 0, MAX_INT) ?? 0;
-
-  if ("courier" in patch) next.courier = orNull(line(patch.courier, 60));
-  if ("trackingNumber" in patch) next.trackingNumber = orNull(line(patch.trackingNumber, 80));
-  if ("cancelReason" in patch) next.cancelReason = orNull(line(patch.cancelReason, 300));
-  if ("adminNotes" in patch) next.adminNotes = orNull(text(patch.adminNotes, 1000));
-
-  for (const key of ORDER_DATES) {
-    if (key in patch) next[key] = isoOrNull(patch[key], key);
-  }
   return next;
 }
 
 /**
- * Updates an order the website created. `patch` may hold: status, paymentStatus,
- * returnStatus, advanceAmount, courier, trackingNumber, cancelReason, adminNotes,
- * advanceReceivedAt, confirmedAt, dispatchedAt, deliveredAt.
- * Anything else is ignored. The matching date is filled in when the status changes.
+ * Updates the status of an order the website created.
+ * Anything else is ignored.
  */
 export async function updateOrder(id, patch) {
   const order = await db.orders.get(id);
   if (!order) throw new RepoError("This order is not on this phone yet.");
 
   const next = cleanOrderPatch(patch);
-  const now = new Date().toISOString();
-
-  if (next.status && next.status !== order.status) {
-    const stamp = { confirmed: "confirmedAt", dispatched: "dispatchedAt", delivered: "deliveredAt" }[next.status];
-    if (stamp && !order[stamp] && !(stamp in next)) next[stamp] = now;
-  }
-  if (next.paymentStatus === "advance_received" && !order.advanceReceivedAt && !("advanceReceivedAt" in next)) {
-    next.advanceReceivedAt = now;
-  }
-
   const changes = changedFields(order, next);
   if (!Object.keys(changes).length) return id;
 
@@ -459,10 +430,4 @@ function parseJSON(value, fallback) {
 export function parseOrder(order) {
   if (!order) return null;
   return { ...order, customer: parseJSON(order.customer, {}), items: parseJSON(order.items, []) };
-}
-
-/** A counter sale with its JSON items opened up. */
-export function parseShopSale(sale) {
-  if (!sale) return null;
-  return { ...sale, items: parseJSON(sale.items, []) };
 }

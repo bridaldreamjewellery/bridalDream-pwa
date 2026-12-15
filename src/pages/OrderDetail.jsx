@@ -1,11 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Controller, useForm } from "react-hook-form";
 import { Link, useParams } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import SelectInput from "../ui/custom/inputs/SelectInput";
-import TextInput from "../ui/custom/inputs/TextInput";
 import { db } from "../lib/db";
 import { parseOrder, updateOrder } from "../lib/repo";
 import { orderSchema } from "../schemas";
@@ -15,10 +14,6 @@ const panel = "rounded-2xl border border-border bg-surface p-6";
 const statuses = ["pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "returned"].map((value) => ({
   value,
   label: value[0].toUpperCase() + value.slice(1),
-}));
-const payments = ["pending", "advance_requested", "advance_received", "paid", "refunded"].map((value) => ({
-  value,
-  label: value.replaceAll("_", " "),
 }));
 
 function Row({ label, value }) {
@@ -33,9 +28,8 @@ function Row({ label, value }) {
 export default function OrderDetail() {
   const { id } = useParams();
   const row = useLiveQuery(() => db.orders.get(id), [id]);
-  const order = parseOrder(row);
+  const order = useMemo(() => parseOrder(row), [row]);
   const {
-    register,
     control,
     handleSubmit,
     reset,
@@ -44,22 +38,14 @@ export default function OrderDetail() {
   } = useForm({
     resolver: zodResolver(orderSchema),
     defaultValues: {
-      status: "pending",
-      paymentStatus: "pending",
-      courier: "",
-      trackingNumber: "",
-      cancelReason: "",
+      status: "confirmed",
     },
   });
 
   useEffect(() => {
     if (order) {
       reset({
-        status: order.status ?? "pending",
-        paymentStatus: order.paymentStatus ?? "pending",
-        courier: order.courier ?? "",
-        trackingNumber: order.trackingNumber ?? "",
-        cancelReason: order.cancelReason ?? "",
+        status: order.status ?? "confirmed",
       });
     }
   }, [order, reset]);
@@ -75,13 +61,6 @@ export default function OrderDetail() {
   if (!order) return <main className="mx-auto max-w-5xl px-6 py-8 text-muted">This order is not on this phone yet.</main>;
 
   const total = Number(order.total || 0);
-  const dates = [
-    ["Placed", order.createdAt],
-    ["Confirmed", order.confirmedAt],
-    ["Dispatched", order.dispatchedAt],
-    ["Delivered", order.deliveredAt],
-  ];
-
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
       <header>
@@ -125,27 +104,9 @@ export default function OrderDetail() {
         </section>
       </div>
 
-      <section className={`${panel} space-y-3`}>
-        <h2 className="text-xl font-semibold">Dates</h2>
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {dates.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-sm text-muted">{label}</dt>
-              <dd>{value ? new Date(value).toLocaleDateString() : "Not yet"}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
       <form onSubmit={handleSubmit(submit)} className={`${panel} space-y-4`}>
         <h2 className="text-xl font-semibold">Update order</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Controller name="status" control={control} render={({ field }) => <SelectInput label="Status" value={field.value} onChange={field.onChange} options={statuses} error={errors.status?.message} />} />
-          <Controller name="paymentStatus" control={control} render={({ field }) => <SelectInput label="Payment status" value={field.value} onChange={field.onChange} options={payments} error={errors.paymentStatus?.message} />} />
-          <TextInput label="Courier" error={errors.courier?.message} {...register("courier")} />
-          <TextInput label="Tracking number" error={errors.trackingNumber?.message} {...register("trackingNumber")} />
-        </div>
-        <TextInput label="Reason for cancelling" as="textarea" rows={3} error={errors.cancelReason?.message} {...register("cancelReason")} />
+        <Controller name="status" control={control} render={({ field }) => <SelectInput label="Status" value={field.value} onChange={field.onChange} options={statuses} error={errors.status?.message} />} />
         {errors.root && <p className="text-sm text-error">{errors.root.message}</p>}
         <ActionButton type="submit" loading={isSubmitting}>Save changes</ActionButton>
       </form>

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import SearchInput from "../ui/custom/inputs/SearchInput";
 import { db } from "../lib/db";
+import { useFileUrl } from "../lib/files";
 
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
 const filters = [
@@ -19,6 +20,35 @@ function stockLabel(stock) {
   return { text: `In stock: ${stock}`, tone: "text-success" };
 }
 
+function ProductRow({ product, onOpen }) {
+  const src = useFileUrl(product.thumbnail);
+  const stock = stockLabel(product.stock);
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onOpen(product.id)}
+        className="flex w-full gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
+      >
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-alt text-xs text-muted">
+          {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : "No photo"}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-text">{product.name}</p>
+          <p className="text-sm text-muted">{product.category}, {product.sku || "No SKU"}</p>
+          <p className={`text-sm ${stock.tone}`}>{stock.text}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="font-medium text-text">{rs(product.price)}</p>
+          {product.status === "archived" && <p className="text-sm text-muted">Archived</p>}
+          {product.syncStatus === "pending" && <p className="text-sm text-warning">Waiting to sync</p>}
+        </div>
+      </button>
+    </li>
+  );
+}
+
 export default function Products() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -27,15 +57,19 @@ export default function Products() {
 
   const shown = useMemo(() => {
     const q = search.toLowerCase();
-    return products.filter((product) => {
-      const matchesSearch = !q || `${product.name} ${product.sku ?? ""}`.toLowerCase().includes(q);
-      const matchesFilter =
-        filter === "all" ||
-        (filter === "active" && product.status === "active") ||
-        (filter === "archived" && product.status === "archived") ||
-        (filter === "low" && product.stock > 0 && product.stock <= 3);
-      return matchesSearch && matchesFilter;
-    });
+    return products
+      .filter((product) => {
+        const matchesSearch = !q || `${product.name} ${product.sku ?? ""}`.toLowerCase().includes(q);
+        const matchesFilter =
+          filter === "all" ||
+          (filter === "active" && product.status === "active") ||
+          (filter === "archived" && product.status === "archived") ||
+          (filter === "low" && product.stock > 0 && product.stock <= 3);
+        return matchesSearch && matchesFilter;
+      })
+      .sort((a, b) =>
+        String(b.createdAt ?? b.updatedAt ?? "").localeCompare(String(a.createdAt ?? a.updatedAt ?? ""))
+      );
   }, [products, search, filter]);
 
   return (
@@ -67,32 +101,9 @@ export default function Products() {
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No products match this view.</p>
       ) : (
         <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
-          {shown.map((product) => {
-            const stock = stockLabel(product.stock);
-            return (
-              <li key={product.id}>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/products/${product.id}`)}
-                  className="flex w-full gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
-                >
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-xs text-muted">
-                    {product.thumbnail ? "Photo" : "No photo"}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-text">{product.name}</p>
-                    <p className="text-sm text-muted">{product.category}, {product.sku || "No SKU"}</p>
-                    <p className={`text-sm ${stock.tone}`}>{stock.text}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-medium text-text">{rs(product.price)}</p>
-                    {product.status === "archived" && <p className="text-sm text-muted">Archived</p>}
-                    {product.syncStatus === "pending" && <p className="text-sm text-warning">Waiting to sync</p>}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
+          {shown.map((product) => (
+            <ProductRow key={product.id} product={product} onOpen={(id) => navigate(`/products/${id}`)} />
+          ))}
         </ul>
       )}
     </div>

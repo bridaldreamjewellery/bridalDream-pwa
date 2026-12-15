@@ -37,6 +37,50 @@ export const TextArea = forwardRef(function TextArea({ invalid, ...rest }, ref) 
   return <textarea ref={ref} className="pf-input pf-textarea" aria-invalid={invalid || undefined} {...rest} />;
 });
 
+/**
+ * Whole numbers only. onChange gets the text (digits). Typing letters does nothing.
+ * prefix="Rs" shows a fixed label; stepper adds - and + buttons; max stops typing above it.
+ */
+export function NumberInput({ value, onChange, prefix, stepper = false, min = 0, max, invalid, ...rest }) {
+  const clean = (raw) => {
+    const digits = raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+    return max !== undefined && Number(digits) > max ? String(max) : digits;
+  };
+  const bump = (step) => {
+    const next = Math.min(max ?? Infinity, Math.max(min, (Number(value) || 0) + step));
+    onChange(String(next));
+  };
+
+  return (
+    <div className="pf-input pf-number">
+      {stepper && (
+        <button type="button" className="pf-step" aria-label="Less" disabled={rest.disabled} onClick={() => bump(-1)}>
+          −
+        </button>
+      )}
+      {prefix && (
+        <span className="pf-prefix" aria-hidden="true">
+          {prefix}
+        </span>
+      )}
+      <input
+        {...rest}
+        className={stepper ? "is-center" : undefined}
+        inputMode="numeric"
+        autoComplete="off"
+        value={value}
+        aria-invalid={invalid || undefined}
+        onChange={(e) => onChange(clean(e.target.value))}
+      />
+      {stepper && (
+        <button type="button" className="pf-step" aria-label="More" disabled={rest.disabled} onClick={() => bump(1)}>
+          +
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Select({ options, invalid, ...rest }) {
   return (
     <select className="pf-input pf-select" aria-invalid={invalid || undefined} {...rest}>
@@ -104,6 +148,7 @@ export function TagInput({ value, onChange, placeholder, max = 20, id }) {
       <input
         id={id}
         value={draft}
+        enterKeyHint="done"
         placeholder={value.length ? "" : placeholder}
         onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value.slice(0, -1)) : setDraft(e.target.value))}
         onKeyDown={(e) => {
@@ -120,7 +165,10 @@ export function TagInput({ value, onChange, placeholder, max = 20, id }) {
   );
 }
 
-/** A window over the page (a native <dialog>), like the one that opens to pick a file. */
+/**
+ * A window over the page (a native <dialog>). Centred on large screens, a sheet from the
+ * bottom on phones. The dialog has no padding, so a tap on the dim area is a tap outside it.
+ */
 export function Modal({ open, onClose, title, children }) {
   const ref = useRef(null);
 
@@ -135,6 +183,7 @@ export function Modal({ open, onClose, title, children }) {
     <dialog
       ref={ref}
       className="pf-modal"
+      aria-label={title}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
     >
@@ -144,7 +193,7 @@ export function Modal({ open, onClose, title, children }) {
           ×
         </button>
       </div>
-      {open && children}
+      <div className="pf-modal-body">{open && children}</div>
     </dialog>
   );
 }
