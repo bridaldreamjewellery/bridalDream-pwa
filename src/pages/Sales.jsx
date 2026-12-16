@@ -5,6 +5,7 @@ import { BadgePercent, CalendarClock, CircleCheck, PauseCircle, Plus, TimerOff }
 import { useNavigate } from "react-router";
 import { closeSale, deleteFormDraft, deleteSale, setSaleActive } from "../lib/repo";
 import { retryAllFailed, syncNow } from "../lib/sync";
+import FilterBar from "../components/FilterBar";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import SearchInput from "../ui/custom/inputs/SearchInput";
 import { db } from "../lib/db";
@@ -12,7 +13,7 @@ import {
   asList, describeScope, fmtDate, formatDiscount, progress, rs,
   saleStatus, STATUS_META, STATUS_RANK, timeNote,
 } from "../lib/sales";
-import { EmptyState, FilterChips, Meta, PageHeader, PageShell, Stat, StatusPill } from "../components/ui";
+import { EmptyState, Meta, PageHeader, PageShell, Stat, StatusPill } from "../components/ui";
 
 const countLabel = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -226,7 +227,7 @@ export default function Sales() {
       </section>
 
       <SearchInput value={search} onSearch={setSearch} placeholder="Search sales" />
-      <FilterChips options={filters} value={filter} onChange={setFilter} />
+      <FilterBar options={filters} value={filter} onChange={setFilter} />
 
       {rows.length === 0 && formDrafts.length === 0 ? (
         <EmptyState

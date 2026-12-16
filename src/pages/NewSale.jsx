@@ -128,7 +128,7 @@ export default function NewSale() {
               <SearchSelect options={categories} value={category} onChange={changeCategory} placeholder="Select category" searchPlaceholder="Search categories" creatable={false} aria-label="Category" />
             </Field>
             <Field label="Group" optional as="div">
-              <SearchSelect options={groups} value={group} onChange={changeGroup} placeholder="Select group" searchPlaceholder="Search groups" creatable={false} disabled={!category} aria-label="Group" />
+              <SearchSelect options={groups} value={group} onChange={changeGroup} placeholder="Select group" searchPlaceholder="Search groups" creatable={false} aria-label="Group" />
             </Field>
             <Field label="Product" as="div">
               <SearchSelect
@@ -138,7 +138,7 @@ export default function NewSale() {
                 placeholder="Select product"
                 searchPlaceholder="Search products"
                 creatable={false}
-                disabled={!category}
+                disabled={!category && !group}
                 menuMinWidth={280}
                 aria-label="Product"
               />

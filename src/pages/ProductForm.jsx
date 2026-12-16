@@ -16,6 +16,7 @@ import { toTitleCase } from "../lib/textCase";
 import { Button, Field, NumberInput, TagInput, TextArea, TextInput, Toggle } from "../components/formUi";
 import ProductPicker from "../components/ProductPicker";
 import SelectInput from "../ui/custom/inputs/SelectInput";
+import SearchSelect from "../ui/custom/inputs/SearchSelect";
 
 const MAX_PHOTOS = 10;
 
@@ -134,7 +135,10 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   const all = useLiveQuery(() => db.products.toArray(), []);
   const categories = useMemo(() => [...new Set((all ?? []).map((p) => p.category).filter(Boolean))].sort(), [all]);
   const deliveryReady = (all ?? []).some((p) => deliveryKey(p));
-  const groups = useMemo(() => [...new Set((all ?? []).map((p) => p.productGroup).filter(Boolean))].sort(), [all]);
+  const groups = useMemo(
+    () => [...new Set((all ?? []).filter((p) => !values.category || p.category === values.category).map((p) => p.productGroup).filter(Boolean))].sort(),
+    [all, values.category],
+  );
 
   useEffect(() => {
     if (!editing && !routeDraftId) {
@@ -187,6 +191,18 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   const set = (key) => (value) => {
     setValues((v) => ({ ...v, [key]: value }));
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+  };
+  const changeCategory = (value) => {
+    const categoryGroups = (all ?? [])
+      .filter((product) => !value || product.category === value)
+      .map((product) => product.productGroup)
+      .filter(Boolean);
+    setValues((current) => ({
+      ...current,
+      category: value,
+      productGroup: categoryGroups.includes(current.productGroup) ? current.productGroup : "",
+    }));
+    setErrors((current) => ({ ...current, category: undefined, productGroup: undefined }));
   };
   const onText = (key) => (e) => set(key)(e.target.value);
 
@@ -539,31 +555,32 @@ export default function ProductForm({ productId, onDone, onCancel }) {
               </Field>
 
               <Field label="Category" htmlFor="pf-category" error={errors.category}>
-                <TextInput id="pf-category" value={values.category} invalid={bad("category")} maxLength={80} autoComplete="off"
-                  onChange={onText("category")} onBlur={() => set("category")(toTitleCase(values.category))} />
-                {categories.length > 0 && (
-                  <div className="pf-suggest">
-                    {categories.map((c) => (
-                      <button type="button" key={c} className={c === values.category ? "is-on" : ""} onClick={() => set("category")(c)}>
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <SearchSelect
+                  options={categories}
+                  value={values.category}
+                  onChange={changeCategory}
+                  placeholder="Select or add a category"
+                  searchPlaceholder="Search categories"
+                  creatable
+                  clearable
+                  error={Boolean(errors.category)}
+                  size="lg"
+                  aria-label="Category"
+                />
               </Field>
 
               <Field label="Group" htmlFor="pf-group" hint="Optional. Used to put several products in one sale." error={errors.productGroup}>
-                <TextInput id="pf-group" value={values.productGroup} maxLength={80} autoComplete="off"
-                  onChange={onText("productGroup")} onBlur={() => set("productGroup")(toTitleCase(values.productGroup))} />
-                {groups.length > 0 && (
-                  <div className="pf-suggest">
-                    {groups.map((g) => (
-                      <button type="button" key={g} className={g === values.productGroup ? "is-on" : ""} onClick={() => set("productGroup")(g)}>
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <SearchSelect
+                  options={groups}
+                  value={values.productGroup}
+                  onChange={set("productGroup")}
+                  placeholder="Select or add a group"
+                  searchPlaceholder="Search groups"
+                  creatable
+                  clearable
+                  size="lg"
+                  aria-label="Group"
+                />
               </Field>
 
               <Field label="Description" htmlFor="pf-desc" error={errors.description}>

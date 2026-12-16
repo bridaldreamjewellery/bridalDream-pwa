@@ -57,7 +57,13 @@ export default function SearchSelect({
   const dropUp = Boolean(place?.dropUp);
 
   const q = query.trim().toLowerCase();
-  const filtered = useMemo(() => options.filter((o) => String(o).toLowerCase().includes(q)), [options, q]);
+  const filtered = useMemo(() => {
+    const matches = options.filter((option) => String(option).toLowerCase().includes(q));
+    return [
+      ...matches.filter((option) => String(option).toLowerCase() === String(value).toLowerCase()),
+      ...matches.filter((option) => String(option).toLowerCase() !== String(value).toLowerCase()),
+    ];
+  }, [options, q, value]);
   const alreadySelected = value && String(value).trim().toLowerCase() === q;
   const canCreate = creatable && q && !alreadySelected && !options.some((o) => String(o).toLowerCase() === q);
   const rows = canCreate ? [...filtered, { create: query.trim() }] : filtered;

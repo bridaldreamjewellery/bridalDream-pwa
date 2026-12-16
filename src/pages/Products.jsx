@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { Check, Copy } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import SearchInput from "../ui/custom/inputs/SearchInput";
+import SearchSelect from "../ui/custom/inputs/SearchSelect";
 import { db } from "../lib/db";
 import { deliveryKey } from "../lib/delivery";
 import { useFileUrl } from "../lib/files";
+import FilterBar from "../components/FilterBar";
 import SelectionBar, { toggle } from "../components/SelectionBar";
 import { deleteFormDraft, deleteProduct } from "../lib/repo";
 import { retryAllFailed, syncNow } from "../lib/sync";
@@ -19,6 +22,8 @@ const filters = [
   { value: "low", label: "Low stock" },
 ];
 
+const uniq = (list) => [...new Set(list.filter(Boolean))].sort();
+
 function stockLabel(stock) {
   if (stock === 0) return { text: "Out of stock", tone: "text-error" };
   if (stock <= 3) return { text: `Low stock: ${stock} left`, tone: "text-warning" };
@@ -29,50 +34,72 @@ function ProductRow({ product, problem, onOpen, checked, onDelete }) {
   const src = useFileUrl(product.thumbnail);
   const stock = stockLabel(product.stock);
   const delivery = product[deliveryKey(product)];
+  const [copied, setCopied] = useState(false);
+
+  const copyLink = async () => {
+    const url = `https://bridal-dream-jewellery.vercel.app/${encodeURIComponent(product.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const input = document.createElement("textarea");
+      input.value = url;
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand("copy");
+      input.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  const note = problem ? ["Sync problem", "text-error"]
+    : product.status === "draft" ? ["Unpublished draft", "text-accent"]
+    : product.syncStatus === "pending" ? ["Waiting to sync", "text-warning"]
+    : product.status === "archived" ? ["Archived", "text-muted"] : null;
 
   return (
-    <li className={`flex items-center${product.status === "draft" ? " bg-accent-soft" : ""}`}>
+    <li className={`relative flex h-24 items-center${product.status === "draft" ? " bg-accent-soft" : ""}`}>
       {checked !== null && (
         <input type="checkbox" className="ml-4 h-5 w-5 shrink-0" checked={checked} onChange={() => onOpen(product.id)} aria-label={`Select ${product.name}`} />
       )}
-      <button
-        type="button"
-        onClick={() => onOpen(product.id)}
-        className="flex min-w-0 flex-1 gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
-      >
+      <button type="button" onClick={() => onOpen(product.id)}
+        className="flex h-full min-w-0 flex-1 items-center gap-3 px-3 text-left transition-colors hover:bg-accent-soft sm:gap-4 sm:px-4">
         <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-alt text-xs text-muted">
           {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : "No photo"}
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-text">{product.name}</p>
-          <p className="text-sm text-muted">{product.category}, {product.sku || "No SKU"}</p>
-          <p className={`text-sm ${stock.tone}`}>{stock.text}</p>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="font-medium text-text">{rs(product.price)}</p>
-          {Number.isInteger(delivery) && (
-            <p className="text-sm text-muted">{delivery === 0 ? "Free delivery" : `Delivery ${rs(delivery)}`}</p>
-          )}
-          {product.status === "archived" && <p className="text-sm text-muted">Archived</p>}
-          {product.status === "draft" && <p className="text-sm text-accent">Unpublished draft</p>}
-          {problem ? (
-            <p className="text-sm text-error">Sync problem</p>
-          ) : (
-            product.syncStatus === "pending" && <p className="text-sm text-warning">Waiting to sync</p>
-          )}
+        <div className="flex h-16 min-w-0 flex-1 flex-col justify-between">
+          <p className={`truncate font-medium text-text ${product.status === "draft" ? "pr-24" : "pr-10"}`}>{product.name}</p>
+          <p className="truncate text-xs">
+            <span className="hidden text-muted sm:inline">{product.category}, {product.sku || "No SKU"} </span>
+            {note && <span className={note[1]}>{note[0]}</span>}
+          </p>
+          <div className="flex items-baseline justify-between gap-2 text-xs sm:text-sm">
+            <span className={`truncate ${stock.tone}`}>{stock.text}</span>
+            <span className="shrink-0 whitespace-nowrap">
+              {Number.isInteger(delivery) && (
+                <span className="mr-2 text-muted">{delivery === 0 ? "Free delivery" : `+${rs(delivery)}`}</span>
+              )}
+              <span className="font-medium text-text">{rs(product.price)}</span>
+            </span>
+          </div>
         </div>
       </button>
-      {product.status === "draft" && (
-        <ActionButton
-          size="sm"
-          variant="secondary"
-          className="mr-3"
-          onClick={onDelete}
-          aria-label={`Delete draft ${product.name}`}
-        >
-          Delete draft
-        </ActionButton>
-      )}
+      <div className="absolute right-2 top-2 flex items-center gap-2">
+        {product.status === "draft" && (
+          <button type="button" className="text-xs font-medium text-error underline"
+            onClick={onDelete} aria-label={`Delete draft ${product.name}`}>
+            Delete
+          </button>
+        )}
+        <button type="button" onClick={copyLink}
+          aria-label={copied ? "Product link copied" : `Copy link to ${product.name}`}
+          title={copied ? "Link copied" : "Copy product link"}
+          className="grid size-9 place-items-center rounded-xl border border-border bg-surface text-muted hover:bg-accent-soft hover:text-text">
+          {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+        </button>
+      </div>
     </li>
   );
 }
@@ -82,24 +109,21 @@ function LocalDraftRow({ draft, onContinue, onDiscard, onDeleteItem }) {
   const linkedId = draft.targetId ?? draft.remoteId;
 
   return (
-    <li className="space-y-3 bg-accent-soft p-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
+    <li className="flex h-24 items-center gap-3 bg-accent-soft px-3 sm:gap-4 sm:px-4">
+      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-xs text-muted">Draft</div>
+      <div className="flex h-16 min-w-0 flex-1 flex-col justify-between">
+        <div className="flex justify-between gap-2">
           <p className="truncate font-medium text-text">{values.name?.trim() || "Untitled product"}</p>
-          <p className="text-sm text-muted">{values.category || "Category not set"} · {values.sku || "No SKU"}</p>
-          <p className="mt-1 text-sm font-medium text-accent">
-            {draft.targetId ? "Unsaved edits" : draft.localOnly ? "Device-only draft" : "Local draft"}
-            {draft.remoteId && !draft.targetId ? " · Appwrite draft" : ""}
-          </p>
+          <p className="shrink-0 text-sm font-medium text-text">{rs(values.price)}</p>
         </div>
-        <p className="shrink-0 text-right font-medium text-text">{rs(values.price)}</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <ActionButton size="sm" onClick={onContinue}>Continue</ActionButton>
-        <ActionButton size="sm" variant="secondary" onClick={onDiscard}>Discard local draft</ActionButton>
-        {linkedId && (
-          <ActionButton size="sm" variant="secondary" onClick={onDeleteItem}>Delete Appwrite item</ActionButton>
-        )}
+        <p className="truncate text-xs text-accent">
+          {draft.targetId ? "Unsaved edits" : draft.localOnly ? "Device-only draft" : draft.remoteId ? "Local and Appwrite draft" : "Local draft"}
+        </p>
+        <div className="flex gap-4 whitespace-nowrap text-xs font-medium underline">
+          <button type="button" className="text-accent" onClick={onContinue}>Continue</button>
+          <button type="button" className="text-text" onClick={onDiscard}>Discard local</button>
+          {linkedId && <button type="button" className="text-error" onClick={onDeleteItem}>Delete online</button>}
+        </div>
       </div>
     </li>
   );
@@ -110,6 +134,8 @@ export default function Products() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState(null);
+  const [category, setCategory] = useState("");
+  const [group, setGroup] = useState("");
   const products = useLiveQuery(() => db.products.toArray(), [], []);
   const formDrafts = useLiveQuery(
     () => db.form_drafts.where("type").equals("product").toArray(),
@@ -123,6 +149,28 @@ export default function Products() {
     problems.some((l) =>
       l.table === "products" ? l.rowId === p.id : p.thumbnail === l.rowId || p.images?.includes(l.rowId)
     );
+
+  const inSelection = useCallback(
+    (item) => (!category || item.category === category) && (!group || (item.productGroup ?? item.group) === group),
+    [category, group],
+  );
+  const all = [...products, ...formDrafts.map((d) => d.values ?? {})];
+  const categories = uniq(all.map((p) => p.category));
+  const groups = uniq(
+    all
+      .filter((product) => !category || product.category === category)
+      .map((product) => product.productGroup ?? product.group),
+  );
+  const changeCategory = (value) => {
+    setCategory(value);
+    if (group && !all.some(
+      (product) =>
+        (!value || product.category === value) &&
+        (product.productGroup ?? product.group) === group,
+    )) {
+      setGroup("");
+    }
+  };
 
   const shown = useMemo(() => {
     const q = search.toLowerCase();
@@ -138,21 +186,22 @@ export default function Products() {
           (filter === "active" && product.status === "active") ||
           (filter === "archived" && product.status === "archived") ||
           (filter === "low" && product.stock > 0 && product.stock <= 3);
-        return matchesSearch && matchesFilter && !representedIds.has(product.id);
+        return matchesSearch && matchesFilter && inSelection(product) && !representedIds.has(product.id);
       })
       .sort((a, b) =>
         Number(b.status === "draft") - Number(a.status === "draft") ||
         String(b.createdAt ?? b.updatedAt ?? "").localeCompare(String(a.createdAt ?? a.updatedAt ?? ""))
       );
-  }, [products, formDrafts, search, filter]);
+  }, [products, formDrafts, search, filter, inSelection]);
 
   const localDrafts = useMemo(() => {
     if (filter !== "all" && filter !== "draft") return [];
     const q = search.toLowerCase();
     return formDrafts
+      .filter((draft) => inSelection(draft.values ?? {}))
       .filter((draft) => !q || `${draft.values?.name ?? ""} ${draft.values?.sku ?? ""}`.toLowerCase().includes(q))
       .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
-  }, [formDrafts, search, filter]);
+  }, [formDrafts, search, filter, inSelection]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
@@ -175,20 +224,41 @@ export default function Products() {
         </div>
       )}
 
-      <SearchInput value={search} onSearch={setSearch} placeholder="Search by name or SKU" />
-
-      <div className="-mx-6 flex gap-2 overflow-x-auto px-6">
-        {filters.map((item) => (
-          <ActionButton
-            key={item.value}
-            size="sm"
-            variant={filter === item.value ? "primary" : "secondary"}
-            onClick={() => setFilter(item.value)}
-          >
-            {item.label}
-          </ActionButton>
-        ))}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="min-w-0 flex-1">
+          <SearchInput value={search} onSearch={setSearch} placeholder="Search by name or SKU" />
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <div className="min-w-0 sm:w-40">
+            <SearchSelect
+              options={categories}
+              value={category}
+              onChange={changeCategory}
+              placeholder="All categories"
+              searchPlaceholder="Search categories"
+              creatable={false}
+              clearable
+              size="lg"
+              aria-label="Category"
+            />
+          </div>
+          <div className="min-w-0 sm:w-40">
+            <SearchSelect
+              options={groups}
+              value={group}
+              onChange={setGroup}
+              placeholder="All groups"
+              searchPlaceholder="Search groups"
+              creatable={false}
+              clearable
+              size="lg"
+              aria-label="Group"
+            />
+          </div>
+        </div>
       </div>
+
+      <FilterBar options={filters} value={filter} onChange={setFilter} />
 
       <SelectionBar rows={shown} selected={selected} setSelected={setSelected} noun="product" nameOf={(p) => p.name} onDelete={deleteProduct} />
 

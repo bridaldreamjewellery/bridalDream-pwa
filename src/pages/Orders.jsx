@@ -5,6 +5,7 @@ import ActionButton from "../ui/custom/buttons/ActionButton";
 import SearchInput from "../ui/custom/inputs/SearchInput";
 import { db } from "../lib/db";
 import { deleteOrder, parseOrder } from "../lib/repo";
+import FilterBar from "../components/FilterBar";
 import SelectionBar, { toggle } from "../components/SelectionBar";
 
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
@@ -46,13 +47,8 @@ export default function Orders() {
       </header>
 
       <SearchInput value={search} onSearch={setSearch} placeholder="Search order or customer" />
-      <div className="-mx-6 flex gap-2 overflow-x-auto px-6">
-        {filters.map((value) => (
-          <ActionButton key={value} size="sm" variant={filter === value ? "primary" : "secondary"} onClick={() => setFilter(value)}>
-            {value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)}
-          </ActionButton>
-        ))}
-      </div>
+      <FilterBar value={filter} onChange={setFilter}
+        options={filters.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
 
       <SelectionBar rows={orders} selected={selected} setSelected={setSelected} noun="order" nameOf={(o) => o.orderNumber || o.id} onDelete={deleteOrder} />
 

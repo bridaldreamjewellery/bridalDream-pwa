@@ -67,11 +67,15 @@ export default function SelectInput({
 
   const rows = useMemo(() => {
     const filtered = q ? items.filter((o) => o.label.toLowerCase().includes(q)) : items;
+    const ordered = [
+      ...filtered.filter((option) => option.value === value),
+      ...filtered.filter((option) => option.value !== value),
+    ];
     const canCreate = creatable && q && !items.some((o) => o.label.toLowerCase() === q);
     return canCreate
-      ? [...filtered, { value: query.trim(), label: `Add “${query.trim()}”`, created: true }]
-      : filtered;
-  }, [items, q, creatable, query]);
+      ? [...ordered, { value: query.trim(), label: `Add “${query.trim()}”`, created: true }]
+      : ordered;
+  }, [items, q, creatable, query, value]);
 
   const selected = items.find((o) => o.value === value);
   const display = selected ? selected.label : value || '';
