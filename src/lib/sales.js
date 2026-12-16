@@ -22,8 +22,9 @@ export const fmtDate = (iso) =>
     ? new Date(iso).toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 
-/** live | scheduled | paused | ended */
+/** draft | live | scheduled | paused | ended */
 export function saleStatus(sale, now = Date.now()) {
+  if (sale.status === "draft") return "draft";
   const start = Date.parse(sale.startsAt);
   const end = Date.parse(sale.endsAt);
   if (!Number.isNaN(end) && end < now) return "ended";
@@ -33,12 +34,13 @@ export function saleStatus(sale, now = Date.now()) {
 }
 
 export const STATUS_META = {
+  draft: { label: "Draft", tone: "accent" },
   live: { label: "Live", tone: "success" },
   scheduled: { label: "Scheduled", tone: "accent" },
   paused: { label: "Paused", tone: "warning" },
   ended: { label: "Ended", tone: "neutral" },
 };
-export const STATUS_RANK = { live: 0, scheduled: 1, paused: 2, ended: 3 };
+export const STATUS_RANK = { draft: 0, live: 1, scheduled: 2, paused: 3, ended: 4 };
 
 export function formatDiscount(sale) {
   const value = Number(sale.discountValue || 0);
@@ -70,6 +72,7 @@ const daysText = (days, past) => {
 };
 
 export function timeNote(sale, status, now = Date.now()) {
+  if (status === "draft") return "Unpublished, hidden from the shop";
   const start = Date.parse(sale.startsAt);
   const end = Date.parse(sale.endsAt);
   if (status === "live") return `Ends ${daysText(Math.ceil((end - now) / DAY), false)}`;

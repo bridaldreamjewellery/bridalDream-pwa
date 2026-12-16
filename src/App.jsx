@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router";
 import Layout from "./components/Layout";
+import HandwrittenLogo from "./components/HandwrittenLogo";
 import PwaPrompts from "./components/PwaPrompts";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
@@ -38,7 +39,14 @@ function AuthGate() {
   }, [user]);
 
   if (user === undefined) {
-    return <main className="grid min-h-dvh place-items-center text-muted">Opening the admin app…</main>;
+    return (
+      <main className="grid min-h-dvh place-items-center px-6 text-muted">
+        <div className="flex w-full max-w-md flex-col items-center gap-3">
+          <HandwrittenLogo className="w-full" />
+          <p role="status">Opening the admin app…</p>
+        </div>
+      </main>
+    );
   }
 
   if (!user) return <Navigate to="/login" replace />;

@@ -13,7 +13,11 @@ export default function SyncBar() {
 
   useEffect(() => {
     const set = () => setOnline(navigator.onLine);
-    const sync = (event) => setSyncing(event.detail.state === "syncing");
+    const sync = (event) => {
+      setSyncing(event.detail.state === "syncing");
+      if (event.detail.state === "offline") setOnline(false);
+      if (event.detail.state === "ok") setOnline(navigator.onLine);
+    };
     window.addEventListener("online", set);
     window.addEventListener("offline", set);
     window.addEventListener("bd:sync", sync);
@@ -39,7 +43,7 @@ export default function SyncBar() {
         <ActionButton
           size="sm"
           variant="secondary"
-          disabled={!online || syncing}
+          disabled={!navigator.onLine || syncing}
           icon={RefreshCw}
           onClick={syncNow}
           className={syncing ? "[&_svg]:animate-spin" : ""}

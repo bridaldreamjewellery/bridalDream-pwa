@@ -19,7 +19,6 @@ const envVars = {
   products_tableId: required("BRIDAL_DREAM_PRODUCTS_TABLE_ID", import.meta.env.BRIDAL_DREAM_PRODUCTS_TABLE_ID),
   sales_tableId: salesTableId,
   orders_tableId: required("BRIDAL_DREAM_ORDERS_TABLE_ID", import.meta.env.BRIDAL_DREAM_ORDERS_TABLE_ID),
-  shop_sales_tableId: salesTableId,
 };
 
 export default envVars;

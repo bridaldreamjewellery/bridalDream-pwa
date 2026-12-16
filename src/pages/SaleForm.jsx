@@ -1,9 +1,9 @@
 // src/pages/SaleForm.jsx
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Controller, useForm } from "react-hook-form";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import DatePicker from "../ui/custom/inputs/DatePicker";
 import { Field } from "../ui/custom/inputs/FormField";
@@ -12,8 +12,9 @@ import SelectInput from "../ui/custom/inputs/SelectInput";
 import TextInput from "../ui/custom/inputs/TextInput";
 import { db } from "../lib/db";
 import { useFileUrl } from "../lib/files";
-import { saveSale } from "../lib/repo"; // writes to the Appwrite Sales table
-import { fmtDate, formatDiscount, rs } from "../lib/sales";
+import { ID } from "../lib/appwrite";
+import { deleteFormDraft, saveFormDraft, saveSale } from "../lib/repo";
+import { asList, fmtDate, formatDiscount, rs } from "../lib/sales";
 import { saleSchema } from "../schemas";
 import { PageHeader, PageShell, Panel, Row, StatusPill, Switch } from "../components/ui";
 
@@ -24,6 +25,66 @@ const discountTypes = [
 
 const orNull = (value) => (value?.trim() ? value.trim() : null);
 const countLabel = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const str = (v) => (v === null || v === undefined ? "" : String(v));
+
+/** Saved date -> "YYYY-MM-DD" in the phone's own time zone. */
+function toDay(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+
+/** A saved sale -> what the form fields hold. */
+const toValues = (s) => ({
+  title: str(s.title), description: str(s.description), bannerText: str(s.bannerText), badgeLabel: str(s.badgeLabel),
+  discountType: s.discountType ?? "percentage", discountValue: str(s.discountValue),
+  minOrderAmount: s.minOrderAmount ? String(s.minOrderAmount) : "",
+  categories: asList(s.categories), groups: asList(s.groups), productIds: asList(s.productIds),
+  excludedProductIds: asList(s.excludedProductIds),
+  startsAt: toDay(s.startsAt), endsAt: toDay(s.endsAt),
+  active: s.active ?? true, stackable: Boolean(s.stackable), priority: str(s.priority),
+});
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function saleInput(values, existing, status) {
+  const before = existing && toValues(existing);
+  const sameProducts =
+    before && ["categories", "groups", "productIds"].every((key) => same(before[key], values[key]));
+
+  return {
+    id: existing?.id,
+    title: values.title,
+    description: orNull(values.description),
+    bannerText: orNull(values.bannerText),
+    badgeLabel: orNull(values.badgeLabel),
+    discountType: values.discountType,
+    discountValue: values.discountValue,
+    ...(sameProducts
+      ? {}
+      : {
+          scope: values.productIds.length ? "products" : "all",
+          categories: values.categories,
+          groups: values.groups,
+          productIds: values.productIds,
+          excludedProductIds: [],
+        }),
+    minOrderAmount: values.minOrderAmount,
+    active: status === "draft" ? false : values.active,
+    stackable: values.stackable,
+    priority: values.priority,
+    startsAt:
+      before?.startsAt === values.startsAt
+        ? existing.startsAt
+        : new Date(`${values.startsAt}T00:00:00`).toISOString(),
+    endsAt:
+      before?.endsAt === values.endsAt
+        ? existing.endsAt
+        : new Date(`${values.endsAt}T23:59:59.999`).toISOString(),
+    status,
+  };
+}
 
 function ProductThumb({ product }) {
   const src = useFileUrl(product.thumbnail ?? product.images?.[0]);
@@ -36,10 +97,26 @@ function ProductThumb({ product }) {
 
 export default function SaleForm() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const editId = params.get("edit");
+  const routeDraftId = params.get("draft");
+  const [generatedDraftId] = useState(() => ID.unique());
+  const formDraftRouteId = routeDraftId ?? generatedDraftId;
+  const formDraftId = editId ? `sale-edit-${editId}` : `sale-new-${formDraftRouteId}`;
+  const [existing, setExisting] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [remoteId, setRemoteId] = useState(null);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState("");
   const products = useLiveQuery(() => db.products.toArray(), [], []);
+  const autosaveVersion = useRef(0);
+  const autosaveChain = useRef(Promise.resolve());
+  const autosaveTimer = useRef(null);
+  const submissionSaved = useRef(false);
+  const submittedValues = useRef(null);
 
   const {
-    register, control, handleSubmit, setError, setValue, watch,
+    register, control, handleSubmit, setError, setValue, watch, reset,
     formState: { errors, isSubmitting, isSubmitted },
   } = useForm({
     resolver: zodResolver(saleSchema),
@@ -51,6 +128,96 @@ export default function SaleForm() {
     },
   });
   const values = watch();
+  const serializedValues = JSON.stringify(values);
+
+  useEffect(() => {
+    if (serializedValues !== submittedValues.current) {
+      submittedValues.current = serializedValues;
+      submissionSaved.current = false;
+    }
+  }, [serializedValues]);
+
+  useEffect(() => {
+    if (!hydrated || isSubmitting || submissionSaved.current) return undefined;
+
+    const version = ++autosaveVersion.current;
+    const snapshot = JSON.parse(serializedValues);
+    setAutosaveStatus("saving");
+    autosaveTimer.current = setTimeout(() => {
+      autosaveChain.current = autosaveChain.current
+        .then(async () => {
+          if (version !== autosaveVersion.current) return;
+          await saveFormDraft({
+            id: formDraftId,
+            type: "sale",
+            routeId: formDraftRouteId,
+            targetId: editId ?? null,
+            remoteId,
+            localOnly,
+            values: snapshot,
+          });
+          if (version !== autosaveVersion.current) return;
+          setAutosaveStatus("saved");
+
+          if (editId || localOnly) return;
+          const parsed = saleSchema.safeParse(snapshot);
+          if (!parsed.success) return;
+
+          const id = await saveSale({
+            ...saleInput(parsed.data, null, "draft"),
+            id: remoteId ?? undefined,
+          });
+          setRemoteId(id);
+          const latest = await db.form_drafts.get(formDraftId);
+          if (latest) await saveFormDraft({ ...latest, remoteId: id });
+          if (version === autosaveVersion.current) setAutosaveStatus("queued");
+        })
+        .catch((error) => {
+          if (version === autosaveVersion.current) {
+            setAutosaveStatus(error?.message ?? "The draft could not be saved.");
+          }
+        });
+    }, 400);
+
+    return () => clearTimeout(autosaveTimer.current);
+  }, [
+    editId, formDraftId, formDraftRouteId, hydrated, isSubmitting,
+    localOnly, remoteId, serializedValues,
+  ]);
+
+  useEffect(() => {
+    if (!editId && !routeDraftId) setParams({ draft: generatedDraftId }, { replace: true });
+  }, [editId, generatedDraftId, routeDraftId, setParams]);
+
+  useEffect(() => {
+    let active = true;
+    async function hydrate() {
+      try {
+        const draft = await db.form_drafts.get(formDraftId);
+        if (editId) {
+          const sale = await db.sales.get(editId);
+          if (!sale) {
+            if (active) setError("root", { message: "This sale is not on this phone." });
+          } else if (active) {
+            setExisting(sale);
+            reset(draft?.values ?? toValues(sale));
+          }
+        } else if (active && draft) {
+          setRemoteId(draft.remoteId ?? null);
+          setLocalOnly(Boolean(draft.localOnly));
+          reset(draft.values ?? {});
+        }
+      } catch (error) {
+        if (active) setError("root", { message: error?.message ?? "The saved draft could not be opened." });
+      } finally {
+        if (active) setHydrated(true);
+      }
+    }
+    if (formDraftId) hydrate();
+    return () => {
+      active = false;
+    };
+  }, [editId, formDraftId, reset, setError]);
 
   /* ---- what can be chosen ---- */
   const sellable = useMemo(
@@ -105,30 +272,55 @@ export default function SaleForm() {
   }
 
   async function submit(v) {
+    submissionSaved.current = false;
+    clearTimeout(autosaveTimer.current);
+    autosaveVersion.current += 1;
+    const rawValues = watch();
+    submittedValues.current = JSON.stringify(rawValues);
     try {
-      await saveSale({
-        title: v.title,
-        description: orNull(v.description),
-        bannerText: orNull(v.bannerText),
-        badgeLabel: orNull(v.badgeLabel),
-        discountType: v.discountType,
-        discountValue: v.discountValue,
-        // no separate "applies to" question: any chosen product means a product list, otherwise every product
-        scope: v.productIds.length ? "products" : "all",
-        categories: v.categories,
-        groups: v.groups,
-        productIds: v.productIds,
-        excludedProductIds: [],
-        minOrderAmount: v.minOrderAmount,
-        active: v.active,
-        stackable: v.stackable,
-        priority: v.priority,
-        startsAt: new Date(`${v.startsAt}T00:00:00`).toISOString(),
-        endsAt: new Date(`${v.endsAt}T23:59:59.999`).toISOString(),
+      await autosaveChain.current;
+      const currentDraft = await db.form_drafts.get(formDraftId);
+      const savedId = existing?.id ?? currentDraft?.remoteId ?? remoteId ?? ID.unique();
+      await saveFormDraft({
+        id: formDraftId,
+        type: "sale",
+        routeId: formDraftRouteId,
+        targetId: editId ?? null,
+        remoteId: editId ? currentDraft?.remoteId ?? null : savedId,
+        localOnly,
+        values: rawValues,
       });
+      const id = await saveSale({
+        ...saleInput(v, existing, "published"),
+        id: savedId,
+      });
+      submissionSaved.current = true;
+      setRemoteId(id);
+      await deleteFormDraft(formDraftId);
       navigate("/sales");
     } catch (error) {
       setError("root", { message: error?.message ?? "Could not save the sale." });
+    }
+  }
+
+  async function cancel() {
+    clearTimeout(autosaveTimer.current);
+    autosaveVersion.current += 1;
+    try {
+      await autosaveChain.current;
+      const currentDraft = await db.form_drafts.get(formDraftId);
+      await saveFormDraft({
+        id: formDraftId,
+        type: "sale",
+        routeId: formDraftRouteId,
+        targetId: editId ?? null,
+        remoteId: currentDraft?.remoteId ?? remoteId,
+        localOnly,
+        values: watch(),
+      });
+      navigate("/sales");
+    } catch (error) {
+      setError("root", { message: error?.message ?? "The draft could not be saved." });
     }
   }
 
@@ -139,13 +331,17 @@ export default function SaleForm() {
       ? `${fmtDate(`${values.startsAt}T00:00:00`)} to ${fmtDate(`${values.endsAt}T00:00:00`)}`
       : "Choose dates";
   const appliesTo = values.productIds.length ? countLabel(values.productIds.length, "product") : "All products";
+  const autosaveMessage = {
+    saving: "Saving draft on this device…",
+    saved: "Draft saved on this device. Complete the required fields to sync it.",
+    queued: "Draft saved on this device and queued to Appwrite.",
+  }[autosaveStatus] ?? autosaveStatus;
 
   return (
     <PageShell>
       <PageHeader
-        back={{ to: "/sales", label: "Back to sales" }}
-        title="New sale"
-        subtitle="Saved on this phone first and sent when online."
+        title={editId ? "Edit sale" : "New sale"}
+        subtitle="Edits are saved on this device. New complete drafts sync as unpublished."
       />
 
       <form onSubmit={handleSubmit(submit)} className="grid items-start gap-5 sm:gap-6 lg:grid-cols-[1fr_20rem]" noValidate>
@@ -323,9 +519,10 @@ export default function SaleForm() {
           </Panel>
 
           {errors.root && <p role="alert" className="text-sm text-error">{errors.root.message}</p>}
+          {autosaveMessage && <p role="status" className="text-sm text-muted">{autosaveMessage}</p>}
           <div className="flex flex-col-reverse gap-3 sm:flex-row lg:flex-col-reverse">
-            <ActionButton variant="secondary" onClick={() => navigate("/sales")} className="w-full">Cancel</ActionButton>
-            <ActionButton type="submit" loading={isSubmitting} className="w-full">Save sale</ActionButton>
+            <ActionButton variant="secondary" onClick={cancel} className="w-full">Cancel</ActionButton>
+            <ActionButton type="submit" loading={isSubmitting} disabled={Boolean(editId) && !existing} className="w-full">{editId ? "Save changes" : "Save sale"}</ActionButton>
           </div>
         </aside>
       </form>

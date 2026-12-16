@@ -97,6 +97,17 @@ async function applyOp(line) {
 
   const path = `/api/tables/${line.table}/rows`;
 
+  if (line.op === "delete") {
+    try {
+      await apiFetch(`${path}/${line.rowId}`, { method: "DELETE" });
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+      // 404 can mean "already deleted" or "the server has no delete route". Check which.
+      if (await rowExists(path, line.rowId)) throw new Error("The server does not allow deleting yet.");
+    }
+    return;
+  }
+
   if (line.op === "update") {
     await apiFetch(`${path}/${line.rowId}`, {
       method: "PATCH",
@@ -120,6 +131,16 @@ async function applyOp(line) {
       if (isNetworkError(lookupError)) throw lookupError;
       throw error; // the row is not there, so it was a real clash
     }
+  }
+}
+
+async function rowExists(path, rowId) {
+  try {
+    await apiFetch(`${path}/${rowId}`);
+    return true;
+  } catch (error) {
+    if (error?.status === 404) return false;
+    throw error;
   }
 }
 
@@ -161,7 +182,12 @@ async function pushOutbox() {
   const unsentFiles = new Set(lines.filter((l) => l.table === "files").map((l) => l.rowId));
   const photosOf = (l) => [l.data?.thumbnail, ...(l.data?.images ?? [])].filter(Boolean);
 
-  for (const queued of lines.filter((l) => l.status === "pending")) {
+  // photos go first, so a product edited before its new photo was queued is not left waiting
+  const pending = lines
+    .filter((l) => l.status === "pending")
+    .sort((a, b) => Number(b.table === "files") - Number(a.table === "files"));
+
+  for (const queued of pending) {
     if (blocked.has(rowKey(queued))) continue;
     if (queued.table === "products" && photosOf(queued).some((id) => unsentFiles.has(id))) continue;
 
@@ -176,9 +202,13 @@ async function pushOutbox() {
       await finishLine(line);
       if (line.table === "files") unsentFiles.delete(line.rowId);
     } catch (error) {
-      await db.outbox.update(line.seq, { sending: false });
+      await db.outbox.update(line.seq, { sending: false, lastError: error?.message ?? "Unknown error" });
 
-      if (isNetworkError(error)) return "offline";
+      if (isNetworkError(error)) {
+        // a server error on one photo must not hold back sales and other changes
+        if (line.table === "files" && error.status !== 0) continue;
+        return "offline";
+      }
       // 401 can mean the session ended, so pause instead of marking changes as failed.
       if (error?.status === 401) {
         emit("bd:auth-problem");
@@ -213,29 +243,33 @@ async function rowsWithLocalChanges(table) {
 }
 
 async function pullTable(table) {
-  const metaKey = `lastPulled:${table}`;
-  const since = (await db.meta.get(metaKey))?.value ?? EPOCH;
-  let newest = since;
   let cursor = null;
+  const remoteIds = new Set();
 
   for (;;) {
-    // greaterThanEqual (not greaterThan) so rows changed in the same millisecond are never missed
-    const params = new URLSearchParams({ since, limit: String(PAGE) });
+    const params = new URLSearchParams({ since: EPOCH, limit: String(PAGE) });
     if (cursor) params.set("cursor", cursor);
     const { rows } = await apiFetch(`/api/tables/${table}/rows?${params}`);
     if (!rows.length) break;
 
-    // never overwrite a row that still has changes waiting on this phone
-    const held = await rowsWithLocalChanges(table);
-    await db[table].bulkPut(rows.filter((r) => !held.has(r.$id)).map(toLocal));
+    for (const row of rows) remoteIds.add(row.$id);
+    await db.transaction("rw", db[table], db.outbox, async () => {
+      // Never overwrite a row that has local changes waiting to sync.
+      const held = await rowsWithLocalChanges(table);
+      await db[table].bulkPut(rows.filter((row) => !held.has(row.$id)).map(toLocal));
+    });
 
     const last = rows[rows.length - 1];
-    newest = last.$updatedAt;
     cursor = last.$id;
     if (rows.length < PAGE) break;
   }
 
-  await db.meta.put({ key: metaKey, value: newest });
+  await db.transaction("rw", db[table], db.outbox, async () => {
+    const held = await rowsWithLocalChanges(table);
+    for (const id of await db[table].toCollection().primaryKeys()) {
+      if (!remoteIds.has(id) && !held.has(id)) await db[table].delete(id);
+    }
+  });
 }
 
 async function pullAll() {
@@ -248,19 +282,37 @@ async function pullAll() {
         emit("bd:auth-problem");
         return "auth";
       }
-      console.error(`Could not pull ${table}`, error); // keep going with the other tables
+      console.error(`Could not pull ${table}`, error);
+      return "error";
     }
   }
   return "ok";
+}
+
+async function checkConnection() {
+  try {
+    await apiFetch(`/api/tables/products/rows?${new URLSearchParams({ since: EPOCH, limit: "1" })}`);
+    return "ok";
+  } catch (error) {
+    if (isNetworkError(error)) return "offline";
+    if (error?.status === 401) {
+      emit("bd:auth-problem");
+      return "auth";
+    }
+    throw error;
+  }
 }
 
 /* ------------------------------------------------------------------ */
 /* Running it                                                          */
 /* ------------------------------------------------------------------ */
 
-/** Push, then pull. Safe to call any time: it does nothing while offline or already running. */
+/** Verify the backend, push local changes, then refresh Appwrite data on the phone. */
 export async function syncNow() {
-  if (!navigator.onLine) return;
+  if (!navigator.onLine) {
+    emit("bd:sync", { state: "offline" });
+    return;
+  }
   if (running) {
     again = true;
     return;
@@ -270,11 +322,17 @@ export async function syncNow() {
   emit("bd:sync", { state: "syncing" });
   let result = "error";
   try {
-    result = await pushOutbox();
+    result = await checkConnection();
+    if (result === "ok") result = await pushOutbox();
     if (result === "ok") result = await pullAll();
     if (result === "ok") await db.meta.put({ key: "lastSyncAt", value: new Date().toISOString() });
   } catch (error) {
     console.error("Sync failed", error);
+    if (isNetworkError(error)) result = "offline";
+    if (error?.status === 401) {
+      emit("bd:auth-problem");
+      result = "auth";
+    }
   } finally {
     running = false;
     emit("bd:sync", { state: result }); // "ok" | "offline" | "auth" | "error"
@@ -347,10 +405,17 @@ export async function discardLine(seq) {
   const line = await db.outbox.get(seq);
   if (!line) return;
 
-  await db.transaction("rw", db.outbox, db[line.table], async () => {
+  await db.transaction("rw", db.outbox, db.files, db.products, db[line.table], async () => {
     if (line.op === "upload") {
       await db.outbox.delete(seq);
       await db.files.delete(line.rowId);
+      // take the missing photo off any product that uses it
+      const strip = (row) => {
+        if (row.images) row.images = row.images.filter((id) => id !== line.rowId);
+        if (row.thumbnail === line.rowId) row.thumbnail = row.images?.[0] ?? null;
+      };
+      await db.products.toCollection().modify(strip);
+      await db.outbox.filter((l) => l.table === "products" && Boolean(l.data)).modify((l) => strip(l.data));
     } else if (line.op === "create") {
       // the row never reached Appwrite: remove it and anything queued after it
       await db.outbox.where("[table+rowId]").equals([line.table, line.rowId]).delete();
@@ -361,9 +426,5 @@ export async function discardLine(seq) {
     }
   });
 
-  if (line.op === "update") {
-    // forget this phone's version: the next pull brings Appwrite's version back
-    await db.meta.put({ key: `lastPulled:${line.table}`, value: EPOCH });
-  }
   syncSoon();
 }

@@ -175,9 +175,12 @@ export default function Layout() {
         }`}
       >
         <div className="flex items-center gap-3 px-5 py-5">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-semibold text-on-accent">
-            BD
-          </span>
+          <img
+            src="/favicon.ico"
+            alt=""
+            aria-hidden="true"
+            className="h-10 w-10 shrink-0 object-contain"
+          />
           <span
             className={`min-w-0 whitespace-nowrap transition-opacity duration-300 ${
               collapsed ? "opacity-0" : "opacity-100"

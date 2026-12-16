@@ -4,10 +4,11 @@ import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import SearchInput from "../ui/custom/inputs/SearchInput";
 import { db } from "../lib/db";
-import { parseOrder } from "../lib/repo";
+import { deleteOrder, parseOrder } from "../lib/repo";
+import SelectionBar, { toggle } from "../components/SelectionBar";
 
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
-const filters = ["all", "pending", "confirmed", "processing", "dispatched", "delivered", "cancelled"];
+const filters = ["all", "pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "fake"];
 const pill = {
   pending: "bg-warning/10 text-warning",
   confirmed: "bg-accent-soft text-accent",
@@ -22,6 +23,7 @@ export default function Orders() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [selected, setSelected] = useState(null);
   const rows = useLiveQuery(() => db.orders.toArray(), [], []);
 
   const orders = useMemo(() => {
@@ -29,7 +31,7 @@ export default function Orders() {
     return rows
       .map(parseOrder)
       .filter((order) => {
-        const matchesFilter = filter === "all" || order.status === filter;
+        const matchesFilter = filter === "all" || (filter === "fake" ? order.isFake === true : order.status === filter);
         const text = `${order.orderNumber ?? ""} ${order.customer?.name ?? ""} ${order.customer?.city ?? ""}`.toLowerCase();
         return matchesFilter && (!q || text.includes(q));
       })
@@ -52,16 +54,22 @@ export default function Orders() {
         ))}
       </div>
 
+      <SelectionBar rows={orders} selected={selected} setSelected={setSelected} noun="order" nameOf={(o) => o.orderNumber || o.id} onDelete={deleteOrder} />
+
       {orders.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No orders match this view.</p>
       ) : (
         <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
           {orders.map((order) => (
-            <li key={order.id}>
+            <li key={order.id} className="flex items-center">
+              {selected && (
+                <input type="checkbox" className="ml-4 h-5 w-5 shrink-0" checked={selected.has(order.id)}
+                  onChange={() => setSelected(toggle(selected, order.id))} aria-label={`Select ${order.orderNumber}`} />
+              )}
               <button
                 type="button"
-                onClick={() => navigate(`/orders/${order.id}`)}
-                className="flex w-full items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
+                onClick={() => (selected ? setSelected(toggle(selected, order.id)) : navigate(`/orders/${order.id}`))}
+                className="flex min-w-0 flex-1 items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
               >
                 <div className="min-w-0">
                   <p className="truncate font-medium text-text">{order.customer?.name || "Customer"}</p>
@@ -74,6 +82,7 @@ export default function Orders() {
                   <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[order.status] ?? "bg-surface-alt text-muted"}`}>
                     {order.status}
                   </span>
+                  {order.isFake && <p className="text-sm font-medium text-error">Fake order</p>}
                   <p className="text-sm text-muted">{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""}</p>
                 </div>
               </button>

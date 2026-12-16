@@ -1,10 +1,17 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { db } from "../lib/db";
+import { DEFAULT_DELIVERY, deliveryKey, toDelivery } from "../lib/delivery";
 import { ACCEPT, useFileUrl } from "../lib/files";
-import { copyProductValues, PRODUCT_STATUSES, RepoError, saveProductWithImages } from "../lib/repo";
+import { ID } from "../lib/appwrite";
+import {
+  copyProductValues, deleteFormDraft, PRODUCT_STATUSES,
+  RepoError, saveFormDraft, saveProduct, saveProductWithImages,
+} from "../lib/repo";
 import { checkPhoto, editImage, formatBytes, TARGET_BYTES } from "../lib/imageEditor";
 import { discardStoredImages, storeGalleryImages } from "../lib/productImages";
+import { productSchema } from "../schemas";
 import { toTitleCase } from "../lib/textCase";
 import { Button, Field, NumberInput, TagInput, TextArea, TextInput, Toggle } from "../components/formUi";
 import ProductPicker from "../components/ProductPicker";
@@ -14,7 +21,7 @@ const MAX_PHOTOS = 10;
 
 const EMPTY = {
   name: "", sku: "", description: "", category: "", productGroup: "", tags: [],
-  price: "", compareAtPrice: "", colors: [], material: "", sizeInfo: "",
+  price: "", compareAtPrice: "", deliveryPrice: String(DEFAULT_DELIVERY), colors: [], material: "", sizeInfo: "",
   stock: "0", inStock: true, featured: false, newArrival: false,
   returnable: false, returnWindowDays: "0", status: "active", sortOrder: "0",
 };
@@ -28,6 +35,7 @@ function toValues(p) {
     name: str(p.name), sku: str(p.sku), description: str(p.description),
     category: str(p.category), productGroup: str(p.productGroup), tags: p.tags ?? [],
     price: str(p.price), compareAtPrice: str(p.compareAtPrice), colors: p.colors ?? [],
+    deliveryPrice: str(p[deliveryKey(p)] ?? DEFAULT_DELIVERY),
     material: str(p.material), sizeInfo: str(p.sizeInfo),
     stock: str(p.stock ?? 0), inStock: p.inStock ?? true,
     featured: Boolean(p.featured), newArrival: Boolean(p.newArrival),
@@ -41,6 +49,18 @@ function toGallery(p) {
   const ids = [...(p.images ?? [])];
   if (p.thumbnail && !ids.includes(p.thumbnail)) ids.unshift(p.thumbnail);
   return ids.map((id) => ({ key: id, id }));
+}
+
+function reuseSavedPhotoIds(gallery, savedGallery = []) {
+  let changed = false;
+  const next = gallery.map((item) => {
+    if (item.id) return item;
+    const saved = savedGallery.find((photo) => photo.sourceKey === item.key);
+    if (!saved?.id) return item;
+    changed = true;
+    return { ...item, id: saved.id };
+  });
+  return changed ? next : gallery;
 }
 
 /* ---------------------------- photo tile ---------------------------- */
@@ -88,32 +108,81 @@ function Tile({ item, isCover, onCover, onRemove }) {
  */
 export default function ProductForm({ productId, onDone, onCancel }) {
   const editing = Boolean(productId);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const routeDraftId = searchParams.get("draft");
+  const [generatedDraftId] = useState(() => ID.unique());
+  const formDraftRouteId = routeDraftId ?? generatedDraftId;
+  const formDraftId = editing ? `product-edit-${productId}` : `product-new-${formDraftRouteId}`;
   const [values, setValues] = useState(EMPTY);
   const [gallery, setGallery] = useState([]);
   const [coverKey, setCoverKey] = useState(null);
-  const [ready, setReady] = useState(!editing);
+  const [ready, setReady] = useState(false);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [picker, setPicker] = useState(null); // null | "copy" | "photos"
+  const [autosaveStatus, setAutosaveStatus] = useState("");
+  const [remoteId, setRemoteId] = useState(null);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [picker, setPicker] = useState(null); // null | "copy"
   const [copied, setCopied] = useState(null);
   const fileInput = useRef(null);
   const counter = useRef(0);
+  const autosaveVersion = useRef(0);
+  const autosaveChain = useRef(Promise.resolve());
+  const autosaveTimer = useRef(null);
 
   const all = useLiveQuery(() => db.products.toArray(), []);
   const categories = useMemo(() => [...new Set((all ?? []).map((p) => p.category).filter(Boolean))].sort(), [all]);
+  const deliveryReady = (all ?? []).some((p) => deliveryKey(p));
   const groups = useMemo(() => [...new Set((all ?? []).map((p) => p.productGroup).filter(Boolean))].sort(), [all]);
 
   useEffect(() => {
-    if (!editing) return;
-    db.products.get(productId).then((p) => {
-      if (!p) return setFormError("This product is not on this phone.");
-      setValues(toValues(p));
-      setGallery(toGallery(p));
-      setCoverKey(p.thumbnail ?? null);
-      setReady(true);
-    });
-  }, [editing, productId]);
+    if (!editing && !routeDraftId) {
+      setSearchParams({ draft: generatedDraftId }, { replace: true });
+    }
+  }, [editing, generatedDraftId, routeDraftId, setSearchParams]);
+
+  useEffect(() => {
+    let active = true;
+    async function hydrate() {
+      try {
+        const draft = await db.form_drafts.get(formDraftId);
+        if (editing) {
+          const product = await db.products.get(productId);
+          if (!product) {
+            if (active) {
+              setFormError("This product is not on this phone.");
+              setReady(true);
+            }
+            return;
+          }
+          if (active) {
+            setValues(draft?.values ?? toValues(product));
+            setGallery(draft?.gallery ?? toGallery(product));
+            setCoverKey(draft?.coverKey ?? product.thumbnail ?? null);
+            setRemoteId(draft?.remoteId ?? null);
+            setLocalOnly(Boolean(draft?.localOnly));
+          }
+        } else if (active && draft) {
+          setValues(draft.values ?? EMPTY);
+          setGallery(draft.gallery ?? []);
+          setCoverKey(draft.coverKey ?? null);
+          setRemoteId(draft.remoteId ?? null);
+          setLocalOnly(Boolean(draft.localOnly));
+        }
+        if (active) setReady(true);
+      } catch (error) {
+        if (active) {
+          setFormError(error?.message ?? "The saved draft could not be opened.");
+          setReady(true);
+        }
+      }
+    }
+    if (formDraftId) hydrate();
+    return () => {
+      active = false;
+    };
+  }, [editing, formDraftId, productId]);
 
   const set = (key) => (value) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -122,6 +191,108 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   const onText = (key) => (e) => set(key)(e.target.value);
 
   const busy = gallery.some((g) => g.busy);
+
+  useEffect(() => {
+    if (!ready || saving) return undefined;
+
+    const version = ++autosaveVersion.current;
+    const snapshot = {
+      values: { ...values, tags: [...values.tags], colors: [...values.colors] },
+      gallery: gallery.map((item) => ({ ...item })),
+      coverKey,
+      remoteId,
+      localOnly,
+    };
+    setAutosaveStatus("saving");
+
+    autosaveTimer.current = setTimeout(() => {
+      autosaveChain.current = autosaveChain.current
+        .then(async () => {
+          if (version !== autosaveVersion.current) return;
+
+          await saveFormDraft({
+            id: formDraftId,
+            type: "product",
+            routeId: formDraftRouteId,
+            targetId: productId ?? null,
+            remoteId: snapshot.remoteId,
+            localOnly: snapshot.localOnly,
+            values: snapshot.values,
+            gallery: snapshot.gallery,
+            coverKey: snapshot.coverKey,
+          });
+          if (version !== autosaveVersion.current) return;
+          setAutosaveStatus("saved");
+
+          if (
+            editing ||
+            snapshot.localOnly ||
+            snapshot.gallery.some((item) => item.busy) ||
+            !String(snapshot.values.price).trim()
+          ) return;
+
+          const parsed = productSchema.safeParse({
+            ...snapshot.values,
+            status: "draft",
+            thumbnail: "",
+            images: [],
+          });
+          if (!parsed.success) return;
+
+          let stored = { gallery: snapshot.gallery, coverKey: snapshot.coverKey, newIds: [] };
+          let productSaved = false;
+          try {
+            stored = await storeGalleryImages(snapshot.gallery, snapshot.coverKey);
+            const id = await saveProduct({
+              id: snapshot.remoteId,
+              ...parsed.data,
+              deliveryPrice: snapshot.values.deliveryPrice,
+              images: stored.gallery.map((item) => item.id),
+              thumbnail: stored.coverKey,
+              status: "draft",
+            });
+            productSaved = true;
+            setRemoteId(id);
+            const savedGallery = stored.gallery.map((item, index) => ({
+              ...item,
+              sourceKey: snapshot.gallery[index].key,
+            }));
+            setGallery((current) => reuseSavedPhotoIds(current, savedGallery));
+            const latest = await db.form_drafts.get(formDraftId);
+            if (latest) {
+              await saveFormDraft({
+                ...latest,
+                remoteId: id,
+                gallery: savedGallery,
+                coverKey: stored.coverKey,
+              });
+            }
+            if (version === autosaveVersion.current) {
+              setAutosaveStatus("queued");
+            }
+          } catch (error) {
+            if (!productSaved && stored.newIds.length) {
+              try {
+                await discardStoredImages(stored.newIds);
+              } catch (cleanupError) {
+                console.error("Could not clean up staged product photos.", cleanupError);
+              }
+            }
+            throw error;
+          }
+        })
+        .catch((error) => {
+          if (version === autosaveVersion.current) {
+            setAutosaveStatus(error?.message ?? "The draft could not be saved.");
+          }
+        });
+    }, 400);
+
+    return () => clearTimeout(autosaveTimer.current);
+  }, [
+    coverKey, editing, formDraftId, formDraftRouteId, gallery, localOnly,
+    productId, ready, remoteId, saving, values,
+  ]);
 
   /* ---- photos: new files are shrunk to about 80 KB WebP the moment they are picked ---- */
   async function addPhotos(fileList) {
@@ -141,7 +312,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
     setErrors((e) => ({ ...e, images: problems[0] }));
     if (!good.length) return;
 
-    const slots = good.map((file) => ({ key: `new-${counter.current++}`, busy: true }));
+    const slots = good.map(() => ({ key: `new-${counter.current++}`, busy: true }));
     setGallery((g) => [...g, ...slots]);
 
     // one at a time: big photos use a lot of memory on a phone
@@ -159,30 +330,6 @@ export default function ProductForm({ productId, onDone, onCancel }) {
     }
   }
 
-  /** Take the photos of another product: only their file ids are kept, nothing is uploaded. */
-  async function addFromProduct(id) {
-    setPicker(null);
-    const p = await db.products.get(id);
-    if (!p) return;
-    const have = new Set(gallery.map((g) => g.id).filter(Boolean));
-    const fresh = toGallery(p).filter((g) => !have.has(g.id));
-    const room = MAX_PHOTOS - gallery.length;
-    const take = fresh.slice(0, Math.max(0, room));
-
-    if (take.length) {
-      setGallery((g) => [...g, ...take]);
-      setCoverKey((c) => c ?? (p.thumbnail && take.some((t) => t.id === p.thumbnail) ? p.thumbnail : take[0].key));
-    }
-    setErrors((e) => ({
-      ...e,
-      images: !fresh.length
-        ? "Those photos are already on this product."
-        : take.length < fresh.length
-          ? `A product can have ${MAX_PHOTOS} photos. ${fresh.length - take.length} skipped.`
-          : undefined,
-    }));
-  }
-
   function removePhoto(key) {
     const rest = gallery.filter((g) => g.key !== key);
     setGallery(rest);
@@ -192,9 +339,11 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   /* ---- copy a whole product (photos are shared by id) ---- */
   async function copyFrom(id) {
     setPicker(null);
+    if (editing && !window.confirm("Replace this product's details and photos with the chosen product's?")) return;
     try {
       const c = await copyProductValues(id);
-      setValues(toValues(c.values));
+      // an existing product keeps its own SKU
+      setValues((v) => ({ ...toValues(c.values), ...(editing ? { sku: v.sku } : {}) }));
       setGallery(c.images.map((imageId) => ({ key: imageId, id: imageId })));
       setCoverKey(c.thumbnail);
       setErrors({});
@@ -220,18 +369,61 @@ export default function ProductForm({ productId, onDone, onCancel }) {
       setErrors({ images: "Wait a moment: the photos are still being shrunk." });
       return;
     }
+    clearTimeout(autosaveTimer.current);
+    autosaveVersion.current += 1;
     setSaving(true);
     setFormError("");
     setErrors({});
     let stored = { newIds: [] };
+    let productSaved = false;
     try {
-      const cover = gallery.some((g) => g.key === coverKey) ? coverKey : (gallery[0]?.key ?? null);
+      await autosaveChain.current;
+      const currentDraft = await db.form_drafts.get(formDraftId);
+      const targetId = productId ?? currentDraft?.remoteId ?? remoteId ?? ID.unique();
+      const currentGallery = reuseSavedPhotoIds(gallery, currentDraft?.gallery);
+      const currentCoverKey = coverKey;
+      const cover = currentGallery.some((g) => g.key === currentCoverKey)
+        ? currentCoverKey
+        : (currentGallery[0]?.key ?? null);
+      await saveFormDraft({
+        id: formDraftId,
+        type: "product",
+        routeId: formDraftRouteId,
+        targetId: productId ?? null,
+        remoteId: productId ? null : targetId,
+        localOnly,
+        values,
+        gallery: currentGallery,
+        coverKey,
+      });
       // New photos are saved on the phone and queued; photos that already have an id are only kept by id.
-      stored = await storeGalleryImages(gallery, cover);
-      const id = await saveProductWithImages({ id: productId, ...values }, stored.gallery, stored.coverKey);
+      stored = await storeGalleryImages(currentGallery, cover);
+      const id = await saveProductWithImages({ id: targetId, ...values }, stored.gallery, stored.coverKey);
+      productSaved = true;
+      if (!productId) setRemoteId(id);
+      setGallery(stored.gallery);
+      setCoverKey(stored.coverKey);
+      await saveFormDraft({
+        id: formDraftId,
+        type: "product",
+        routeId: formDraftRouteId,
+        targetId: productId ?? null,
+        remoteId: productId ? null : id,
+        localOnly: false,
+        values,
+        gallery: stored.gallery,
+        coverKey: stored.coverKey,
+      });
+      await deleteFormDraft(formDraftId);
       onDone?.(id);
     } catch (error) {
-      await discardStoredImages(stored.newIds).catch(() => {});
+      if (!productSaved && stored.newIds.length) {
+        try {
+          await discardStoredImages(stored.newIds);
+        } catch (cleanupError) {
+          console.error("Could not clean up staged product photos.", cleanupError);
+        }
+      }
       if (error instanceof RepoError || error.field) {
         if (error.field) setErrors({ [error.field]: error.message });
         else {
@@ -261,6 +453,11 @@ export default function ProductForm({ productId, onDone, onCancel }) {
     : oldPrice > 0 && oldPrice <= price
       ? "Should be higher than the price."
       : "Shown crossed out.";
+  const autosaveMessage = {
+    saving: "Saving draft on this device…",
+    saved: "Draft saved on this device. Complete the required fields to sync it.",
+    queued: "Draft saved on this device and queued to Appwrite.",
+  }[autosaveStatus] ?? autosaveStatus;
 
   return (
     <>
@@ -286,6 +483,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
         )}
 
         {formError && <p className="pf-banner" role="alert">{formError}</p>}
+        {autosaveMessage && <p className="pf-hint" role="status">{autosaveMessage}</p>}
 
         <div className="pf-body">
           <div className="pf-col">
@@ -293,7 +491,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
               <h3>Photos ({gallery.length}/{MAX_PHOTOS})</h3>
               <Field
                 error={errors.images}
-                hint={`New photos are shrunk to about ${Math.round(TARGET_BYTES / 1024)} KB and saved as WebP, then uploaded when you are online. Photos taken from another product are reused, not uploaded again. The cover shows on the shop.`}
+                hint={`New photos are shrunk to about ${Math.round(TARGET_BYTES / 1024)} KB and saved as WebP, then uploaded when you are online. Copying a product fills in all its details and reuses its photos. The cover shows on the shop.`}
               >
                 <ul className="pf-gallery">
                   {gallery.map((item) => (
@@ -314,9 +512,9 @@ export default function ProductForm({ productId, onDone, onCancel }) {
                         </button>
                       </li>
                       <li>
-                        <button type="button" className="pf-add is-quiet" onClick={() => setPicker("photos")}>
+                        <button type="button" className="pf-add is-quiet" onClick={() => setPicker("copy")}>
                           <span aria-hidden="true">⧉</span>
-                          From a product
+                          Copy a product
                         </button>
                       </li>
                     </>
@@ -383,6 +581,29 @@ export default function ProductForm({ productId, onDone, onCancel }) {
                 </Field>
                 <Field label="Old price" htmlFor="pf-compare" hint={oldPriceHint} error={errors.compareAtPrice}>
                   <NumberInput id="pf-compare" prefix="Rs" value={values.compareAtPrice} onChange={set("compareAtPrice")} />
+                </Field>
+              </div>
+              <div className="pf-row pf-row-full">
+                <Field
+                  label="Delivery price"
+                  htmlFor="pf-delivery"
+                  hint={
+                    !deliveryReady
+                      ? "Not saved yet: sync a product first so the app can find the delivery column."
+                      : toDelivery(values.deliveryPrice) === 0
+                        ? "Free delivery."
+                        : `Customer pays Rs ${toDelivery(values.deliveryPrice)}. Empty means Rs ${DEFAULT_DELIVERY}.`
+                  }
+                >
+                  <NumberInput id="pf-delivery" prefix="Rs" value={values.deliveryPrice} onChange={set("deliveryPrice")} />
+                  <div className="pf-suggest">
+                    {[{ label: "Free", value: "0" }, { label: `Standard Rs ${DEFAULT_DELIVERY}`, value: String(DEFAULT_DELIVERY) }].map((option) => (
+                      <button type="button" key={option.value} className={values.deliveryPrice === option.value ? "is-on" : ""}
+                        onClick={() => set("deliveryPrice")(option.value)}>
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
                 </Field>
               </div>
               <div className="pf-row pf-row-full">
@@ -454,7 +675,36 @@ export default function ProductForm({ productId, onDone, onCancel }) {
         </div>
 
         <div className="pf-actions">
-          {onCancel && <Button variant="quiet" onClick={onCancel} disabled={saving}>Cancel</Button>}
+          {onCancel && (
+            <Button
+              variant="quiet"
+              onClick={async () => {
+                try {
+                  clearTimeout(autosaveTimer.current);
+                  autosaveVersion.current += 1;
+                  await autosaveChain.current;
+                  const currentDraft = await db.form_drafts.get(formDraftId);
+                  await saveFormDraft({
+                    id: formDraftId,
+                    type: "product",
+                    routeId: formDraftRouteId,
+                    targetId: productId ?? null,
+                    remoteId: currentDraft?.remoteId ?? remoteId,
+                    localOnly,
+                    values,
+                    gallery: reuseSavedPhotoIds(gallery, currentDraft?.gallery),
+                    coverKey,
+                  });
+                  onCancel();
+                } catch (error) {
+                  setFormError(error?.message ?? "The draft could not be saved.");
+                }
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+          )}
           <Button type="submit" loading={saving} disabled={busy}>
             {busy ? "Shrinking photos…" : editing ? "Save changes" : "Add product"}
           </Button>
@@ -465,10 +715,9 @@ export default function ProductForm({ productId, onDone, onCancel }) {
       <ProductPicker
         open={picker !== null}
         onClose={() => setPicker(null)}
-        onPick={picker === "photos" ? addFromProduct : copyFrom}
-        title={picker === "photos" ? "Take photos from a product" : "Choose a product to copy"}
-        excludeId={picker === "photos" ? productId : undefined}
-        onlyWithPhotos={picker === "photos"}
+        onPick={copyFrom}
+        title="Choose a product to copy"
+        excludeId={productId}
       />
     </>
   );

@@ -11,7 +11,6 @@ const tableIds = {
   products: config.products_tableId,
   sales: config.sales_tableId,
   orders: config.orders_tableId,
-  shop_sales: config.shop_sales_tableId,
 };
 const bucketId = config.bucketId;
 
@@ -81,6 +80,11 @@ async function directApiFetch(path, options = {}) {
     if (rowId && method === "PATCH") {
       const { data } = JSON.parse(options.body);
       await tablesDB.updateRow({ ...ids, rowId, data });
+      return { ok: true };
+    }
+
+    if (rowId && method === "DELETE") {
+      await tablesDB.deleteRow({ ...ids, rowId });
       return { ok: true };
     }
 

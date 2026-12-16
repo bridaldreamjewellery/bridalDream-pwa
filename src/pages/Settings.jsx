@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import { getCachedUser, logout } from "../lib/auth";
 import { db } from "../lib/db";
+import { setTypedDelete, typedDeleteOn } from "../lib/prefs";
 import { discardLine, retryAllFailed, retryLine, syncNow } from "../lib/sync";
 
 const panel = "space-y-4 rounded-2xl border border-border bg-surface p-6";
@@ -21,6 +22,7 @@ export default function Settings() {
   const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [message, setMessage] = useState("");
+  const [typedDelete, setTyped] = useState(typedDeleteOn);
   const pending = useLiveQuery(() => db.outbox.where("status").equals("pending").count(), [], 0);
   const failed = useLiveQuery(() => db.outbox.where("status").equals("failed").toArray(), [], []);
   const lastSync = useLiveQuery(async () => (await db.meta.get("lastSyncAt"))?.value ?? null, [], null);
@@ -53,6 +55,27 @@ export default function Settings() {
         </dl>
         {message && <p className="text-sm text-error">{message}</p>}
         <ActionButton variant="secondary" onClick={signOut}>Log out</ActionButton>
+      </section>
+
+      <section className={panel}>
+        <h2 className="text-xl font-semibold">This device</h2>
+        <label className="flex items-center justify-between gap-4">
+          <span>
+            <span className="block font-medium">Type DELETE to confirm</span>
+            <span className="block text-sm text-muted">
+              When off, deleting products and orders asks only OK or Cancel. Saved on this device, not your account.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            className="h-5 w-5 shrink-0"
+            checked={typedDelete}
+            onChange={(e) => {
+              setTypedDelete(e.target.checked);
+              setTyped(e.target.checked);
+            }}
+          />
+        </label>
       </section>
 
       <section className={panel}>

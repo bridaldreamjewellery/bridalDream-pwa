@@ -16,7 +16,7 @@ db.version(1).stores({
   // changes waiting to be sent: { seq, table, rowId, op, data, status, sending, attempts, lastError, createdAt }
   outbox: "++seq, [table+rowId], status, createdAt",
 
-  // small values: lastPulled:<table>, lastSyncAt
+  // small values: lastSyncAt, cached auth user, device id
   meta: "key",
 });
 
@@ -33,6 +33,10 @@ db.version(3).stores({
 // Remove the old payment-status index; order edits now only change status.
 db.version(4).stores({
   orders: "id, orderNumber, status, createdAt, syncStatus",
+});
+
+db.version(5).stores({
+  form_drafts: "id, type, targetId, updatedAt",
 });
 
 export async function getDeviceId() {

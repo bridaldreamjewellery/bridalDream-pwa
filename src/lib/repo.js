@@ -1,8 +1,9 @@
 // src/lib/repo.js
 import { ID } from "./appwrite";
 import { db } from "./db";
+import { deliveryKey, toDelivery } from "./delivery";
 import { stageImages } from "./files";
-import { writeLocalAndQueue } from "./sync";
+import { queueOp, syncSoon, writeLocalAndQueue } from "./sync";
 
 /*
   Every write the screens make goes through this file. Each function:
@@ -25,6 +26,7 @@ export const PRODUCT_STATUSES = ["active", "draft", "archived"];
 export const DISCOUNT_TYPES = ["percentage", "fixed"];
 export const SALE_SCOPES = ["all", "category", "group", "products"];
 export const ORDER_STATUSES = ["pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "returned"];
+export const SALE_RECORD_STATUSES = ["draft", "published"];
 
 const MAX_INT = 100_000_000;
 
@@ -120,6 +122,9 @@ function cleanProduct(input, id, existing) {
 /** Cleans the values and makes sure the SKU (a unique column in Appwrite) is not already taken here. */
 async function checkProduct(input, id, existing) {
   const data = cleanProduct(input, id, existing);
+  const column = deliveryKey(existing) ?? deliveryKey(await db.products.filter((p) => Boolean(deliveryKey(p))).first());
+  // the form sends "deliveryPrice"; other edits keep the saved value
+  if (column) data[column] = toDelivery(input.deliveryPrice ?? input[column] ?? existing?.[column]);
   if (data.sku) {
     const clash = await db.products.filter((p) => p.sku === data.sku && p.id !== id).first();
     if (clash) throw new RepoError("Another product already uses this SKU.", "sku");
@@ -199,6 +204,41 @@ export async function copyProductValues(sourceId) {
   };
 }
 
+export async function saveFormDraft(draft) {
+  await db.form_drafts.put({ ...draft, updatedAt: new Date().toISOString() });
+}
+
+export async function deleteFormDraft(id) {
+  await db.form_drafts.delete(id);
+}
+
+/** Photos stay in storage because products may share them. */
+export async function deleteProduct(id) {
+  await deleteRow("products", id, true);
+}
+
+export const deleteOrder = (id) => deleteRow("orders", id);
+
+async function deleteRow(table, id, preserveFormDrafts = false) {
+  const stores = [db[table], db.outbox];
+  if (preserveFormDrafts) stores.push(db.form_drafts);
+  await db.transaction("rw", ...stores, async () => {
+    // unsent changes to this row no longer matter
+    await db.outbox.where("[table+rowId]").equals([table, id]).delete();
+    await queueOp({ table, rowId: id, op: "delete", data: {} });
+    await db[table].delete(id);
+    if (preserveFormDrafts) {
+      const drafts = await db.form_drafts
+        .filter((draft) => draft.targetId === id || draft.remoteId === id)
+        .toArray();
+      for (const draft of drafts) {
+        await saveFormDraft({ ...draft, targetId: null, remoteId: null, localOnly: true });
+      }
+    }
+  });
+  syncSoon();
+}
+
 export const setProductStatus = (id, status) => saveProduct({ id, status });
 export const archiveProduct = (id) => setProductStatus(id, "archived");
 export const restoreProduct = (id) => setProductStatus(id, "active");
@@ -253,6 +293,7 @@ function cleanSale(input, existing) {
     active: Boolean(m.active ?? true),
     stackable: Boolean(m.stackable),
     priority: int(m.priority, -1000, 1000) ?? 0,
+    status: oneOf(m.status ?? "published", SALE_RECORD_STATUSES, "status", "Please choose a valid sale status."),
   };
 }
 
@@ -276,8 +317,21 @@ export async function saveSale(input) {
   return id;
 }
 
-/** Sales are switched off, never deleted. */
 export const setSaleActive = (id, active) => saveSale({ id, active });
+
+export async function deleteSale(id) {
+  await deleteRow("sales", id, true);
+}
+
+/** Ends a sale right now. It stays in the list as "Ended". */
+export async function closeSale(id) {
+  const sale = await db.sales.get(id);
+  if (!sale) throw new RepoError("This sale is not on this phone.");
+  const end = Date.now() - 1;
+  // a sale that has not started yet still needs to start before it ends
+  const start = Math.min(Date.parse(sale.startsAt), end - 1000);
+  return saveSale({ id, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() });
+}
 
 /* ------------------------------------------------------------------ */
 /* Counter sales  (table: shop_sales)                                  */
@@ -392,6 +446,7 @@ function cleanOrderPatch(patch) {
   const next = {};
 
   if ("status" in patch) next.status = oneOf(patch.status, ORDER_STATUSES, "status", "Please choose a valid order status.");
+  if ("isFake" in patch) next.isFake = Boolean(patch.isFake);
   return next;
 }
 

@@ -15,7 +15,7 @@ import { Account, Client, InputFile, Query, Storage, TablesDB } from "node-appwr
   - This is NOT an open proxy: only the routes and tables listed below exist.
 
   Routes: POST /api/login, POST /api/logout, GET /api/me,
-          GET|POST /api/tables/<table>/rows, GET|PATCH /api/tables/<table>/rows/<id>
+          GET|POST /api/tables/<table>/rows, GET|PATCH|DELETE /api/tables/<table>/rows/<id>
 */
 
 const COOKIE = "bd_session";
@@ -28,14 +28,13 @@ const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,35}$/;
 
 // What the app may do with each table. Anything not listed is refused.
 const TABLES = {
-  products: { idKey: "PRODUCTS_TABLE_ID", create: true, update: true },
-  sales: { idKey: "SALES_TABLE_ID", create: true, update: true }, // discount campaigns
-  shop_sales: { idKey: "SHOP_SALES_TABLE_ID", create: true, update: true },
+  products: { idKey: "PRODUCTS_TABLE_ID", create: true, update: true, delete: true },
+  sales: { idKey: "SALES_TABLE_ID", create: true, update: true, delete: true }, // discount campaigns
   orders: {
     idKey: "ORDERS_TABLE_ID",
     create: false, // customers create orders on the website
     update: true,
-    columns: ["status"],
+    columns: ["status", "isFake"],
   },
 };
 
@@ -47,7 +46,6 @@ const REQUIRED_SETTINGS = [
   "PRODUCTS_TABLE_ID",
   "SALES_TABLE_ID",
   "ORDERS_TABLE_ID",
-  "SHOP_SALES_TABLE_ID",
   "APPWRITE_BUCKET_ID",
 ];
 
@@ -281,6 +279,12 @@ async function tableRoute(req, url, parts) {
     const { data } = readBody(req);
     checkData(data, config.columns);
     await tables.updateRow({ ...ids, rowId, data });
+    return ok({ ok: true });
+  }
+
+  if (rowId && method === "DELETE") {
+    if (!config.delete) throw new HttpError(405, "not_allowed", "Rows cannot be deleted here from the app.");
+    await tables.deleteRow({ ...ids, rowId });
     return ok({ ok: true });
   }
 
