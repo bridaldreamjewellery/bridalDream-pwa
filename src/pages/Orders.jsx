@@ -65,22 +65,30 @@ export default function Orders() {
               <button
                 type="button"
                 onClick={() => (selected ? setSelected(toggle(selected, order.id)) : navigate(`/orders/${order.id}`))}
-                className="flex min-w-0 flex-1 items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
+                className="relative flex min-w-0 flex-1 items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-accent-soft"
               >
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-text">{order.customer?.name || "Customer"}</p>
-                  <p className="text-sm text-muted">{order.orderNumber}</p>
+                  <p className={`truncate font-medium text-text ${order.isFake ? "line-through decoration-2" : ""}`}>
+                    {order.customer?.name || "Customer"}
+                  </p>
+                  <p className={`text-sm text-muted ${order.isFake ? "line-through decoration-1" : ""}`}>{order.orderNumber}</p>
                   <p className="text-sm text-muted">{order.customer?.city || "No city"}, {order.items?.length ?? 0} items</p>
                   <p className="text-sm text-muted">{order.paymentMethod || "Payment not set"}</p>
                 </div>
-                <div className="shrink-0 space-y-1 text-right">
+                <div className={`shrink-0 space-y-1 text-right ${order.isFake ? "pb-7" : ""}`}>
                   <p className="font-medium text-text">{rs(order.total)}</p>
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[order.status] ?? "bg-surface-alt text-muted"}`}>
-                    {order.status}
-                  </span>
-                  {order.isFake && <p className="text-sm font-medium text-error">Fake order</p>}
+                  {!order.isFake && (
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${pill[order.status] ?? "bg-surface-alt text-muted"}`}>
+                      {order.status}
+                    </span>
+                  )}
                   <p className="text-sm text-muted">{order.createdAt ? new Date(order.createdAt).toLocaleDateString() : ""}</p>
                 </div>
+                {order.isFake && (
+                  <span className="absolute bottom-2 right-4 rounded-full border border-error bg-error px-2 py-0.5 text-xs font-semibold text-white">
+                    Fake order
+                  </span>
+                )}
               </button>
             </li>
           ))}

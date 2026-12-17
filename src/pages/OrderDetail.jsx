@@ -146,7 +146,11 @@ export default function OrderDetail() {
           <p className={`text-sm ${order.isFake ? "font-medium text-error" : "text-muted"}`}>
             {order.isFake ? "Marked as a fake order" : "Not marked as fake"}
           </p>
-          <ActionButton size="sm" variant="secondary" onClick={() => submit({ isFake: !order.isFake })}>
+          <ActionButton
+            size="sm"
+            variant="secondary"
+            onClick={() => submit(order.isFake ? { isFake: false, status: "pending" } : { isFake: true, status: "cancelled" })}
+          >
             {order.isFake ? "Remove fake mark" : "Mark as fake"}
           </ActionButton>
         </div>

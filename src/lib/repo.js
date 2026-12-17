@@ -459,6 +459,10 @@ export async function updateOrder(id, patch) {
   if (!order) throw new RepoError("This order is not on this phone yet.");
 
   const next = cleanOrderPatch(patch);
+  const removingFakeMark = next.isFake === false;
+  if ((order.isFake || next.isFake === true) && !removingFakeMark) {
+    next.status = "cancelled";
+  }
   const changes = changedFields(order, next);
   if (!Object.keys(changes).length) return id;
 

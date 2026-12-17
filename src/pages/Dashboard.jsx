@@ -29,7 +29,7 @@ export default function Dashboard() {
       </section>
 
       <section aria-label="Quick actions" className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3">
-        <ActionButton icon={Receipt} onClick={() => navigate("/sales/counter/new")} className="w-full">New counter sale</ActionButton>
+        <ActionButton icon={Receipt} onClick={() => navigate("/sales/counter/new")} className="w-full">New sale</ActionButton>
         <ActionButton icon={Plus} variant="secondary" onClick={() => navigate("/products/new")} className="w-full">Add product</ActionButton>
         <ActionButton icon={BadgePercent} variant="secondary" onClick={() => navigate("/sales/new")} className="w-full">New discount</ActionButton>
       </section>
