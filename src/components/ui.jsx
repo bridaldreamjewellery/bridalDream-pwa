@@ -54,7 +54,7 @@ export function Panel({ title, description, action, children, className = "", fl
     </div>
   );
   return (
-    <Tag className={`min-w-0 overflow-hidden rounded-2xl border border-border bg-surface ${flush ? "" : "p-3 min-[360px]:p-4 sm:p-6"} ${className}`}>
+    <Tag className={`min-w-0 rounded-2xl border border-border bg-surface ${flush ? "" : "p-3 min-[360px]:p-4 sm:p-6"} ${className}`}>
       {head}
       {children}
     </Tag>

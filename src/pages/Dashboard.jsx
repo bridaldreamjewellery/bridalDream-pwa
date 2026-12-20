@@ -62,7 +62,7 @@ export default function Dashboard() {
       </section>
 
       <div className="grid gap-5 sm:gap-6 md:grid-cols-2">
-        <Panel flush title="Orders to handle" action={<ActionButton size="sm" variant="secondary" onClick={() => navigate("/orders")}>See all</ActionButton>}>
+        <Panel flush title="Orders to handle" className="overflow-hidden" action={<ActionButton size="sm" variant="secondary" onClick={() => navigate("/orders")}>See all</ActionButton>}>
           {toHandle.length === 0 ? (
             <p className="px-3 pb-4 text-sm text-muted min-[360px]:px-4 sm:px-6">No orders need attention.</p>
           ) : (
@@ -89,7 +89,7 @@ export default function Dashboard() {
           )}
         </Panel>
 
-        <Panel flush title="Low stock">
+        <Panel flush title="Low stock" className="overflow-hidden">
           {lowStock.length === 0 ? (
             <p className="px-3 pb-4 text-sm text-muted min-[360px]:px-4 sm:px-6">No low-stock products.</p>
           ) : (
@@ -102,7 +102,7 @@ export default function Dashboard() {
         </Panel>
       </div>
 
-      <Panel title="Live sales" action={<ActionButton size="sm" variant="secondary" onClick={() => navigate("/sales")}>Manage</ActionButton>}>
+      <Panel title="Live sales" className="overflow-hidden" action={<ActionButton size="sm" variant="secondary" onClick={() => navigate("/sales")}>Manage</ActionButton>}>
         {liveSales.length === 0 ? (
           <p className="text-sm text-muted">No sale is running right now.</p>
         ) : (

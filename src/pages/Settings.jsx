@@ -7,7 +7,7 @@ import { db } from "../lib/db";
 import { setTypedDelete, typedDeleteOn } from "../lib/prefs";
 import { discardLine, retryAllFailed, retryLine, syncNow } from "../lib/sync";
 
-const panel = "overflow-hidden space-y-4 rounded-2xl border border-border bg-surface p-6";
+const panel = "space-y-4 rounded-2xl border border-border bg-surface p-6";
 
 function Row({ label, value, tone = "" }) {
   return (

@@ -55,9 +55,9 @@ export default function Orders() {
       {orders.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No orders match this view.</p>
       ) : (
-        <ul className="overflow-hidden divide-y divide-border rounded-2xl border border-border bg-surface">
+        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
           {orders.map((order) => (
-            <li key={order.id} className="flex items-center">
+            <li key={order.id} className="flex items-center first:rounded-t-2xl last:rounded-b-2xl first:[&>button]:rounded-t-2xl last:[&>button]:rounded-b-2xl">
               {selected && (
                 <input type="checkbox" className="ml-4 h-5 w-5 shrink-0" checked={selected.has(order.id)}
                   onChange={() => setSelected(toggle(selected, order.id))} aria-label={`Select ${order.orderNumber}`} />

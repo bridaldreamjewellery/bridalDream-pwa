@@ -61,7 +61,7 @@ function ProductRow({ product, problem, onOpen, checked, onDelete }) {
     : product.status === "archived" ? ["Archived", "text-muted"] : null;
 
   return (
-    <li className={`relative flex h-24 items-center${product.status === "draft" ? " bg-accent-soft" : ""}`}>
+    <li className={`relative flex h-24 items-center first:rounded-t-2xl last:rounded-b-2xl first:[&>button]:rounded-t-2xl last:[&>button]:rounded-b-2xl${product.status === "draft" ? " bg-accent-soft" : ""}`}>
       {checked !== null && (
         <input type="checkbox" className="ml-4 h-5 w-5 shrink-0" checked={checked} onChange={() => onOpen(product.id)} aria-label={`Select ${product.name}`} />
       )}
@@ -125,7 +125,7 @@ function LocalDraftRow({ draft, onContinue, onSave, onDiscard, onDeleteItem }) {
   const linkedId = draft.targetId ?? draft.remoteId;
 
   return (
-    <li className="relative min-h-24 bg-accent-soft px-3 pb-12 pt-2 sm:px-4">
+    <li className="relative min-h-24 rounded-none bg-accent-soft px-3 pb-12 pt-2 first:rounded-t-2xl last:rounded-b-2xl sm:px-4">
       <button type="button" onClick={onContinue} className="flex w-full items-center gap-3 text-left sm:gap-4">
         <DraftThumbnail draft={draft} />
         <div className="flex h-16 min-w-0 flex-1 flex-col justify-between">
@@ -283,7 +283,7 @@ export default function Products() {
       {shown.length === 0 && localDrafts.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No products match this view.</p>
       ) : (
-        <ul className="overflow-hidden divide-y divide-border rounded-2xl border border-border bg-surface">
+        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
           {localDrafts.map((draft) => (
             <LocalDraftRow
               key={draft.id}
