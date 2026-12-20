@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "host": "vite --host --mode https",
+    "host": "vite build && vite --host",
+    "push": "node -e \"const { execSync } = require('child_process'); const msg = process.argv[1] || 'Update the files'; execSync('git add . && git commit -m ' + JSON.stringify(msg) + ' && git push && npm run host', { stdio: 'inherit' });\"",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "oxlint"

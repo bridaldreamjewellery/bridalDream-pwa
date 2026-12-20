@@ -7,11 +7,10 @@ import { ACCEPT, useFileUrl } from "../lib/files";
 import { ID } from "../lib/appwrite";
 import {
   copyProductValues, deleteFormDraft, PRODUCT_STATUSES,
-  RepoError, saveFormDraft, saveProduct, saveProductWithImages,
+  RepoError, saveFormDraft, saveProductWithImages,
 } from "../lib/repo";
 import { checkPhoto, editImage, formatBytes, TARGET_BYTES } from "../lib/imageEditor";
 import { discardStoredImages, storeGalleryImages } from "../lib/productImages";
-import { productSchema } from "../schemas";
 import { toTitleCase } from "../lib/textCase";
 import { Button, Field, NumberInput, TagInput, TextArea, TextInput, Toggle } from "../components/formUi";
 import ProductPicker from "../components/ProductPicker";
@@ -62,6 +61,31 @@ function reuseSavedPhotoIds(gallery, savedGallery = []) {
     return { ...item, id: saved.id };
   });
   return changed ? next : gallery;
+}
+
+const valuesSignature = (values = {}) => {
+  const normalized = {
+    ...values,
+    tags: [...(values.tags ?? [])],
+    colors: [...(values.colors ?? [])],
+  };
+  return JSON.stringify(Object.keys(normalized).sort().reduce((result, key) => {
+    result[key] = normalized[key];
+    return result;
+  }, {}));
+};
+
+const gallerySignature = (gallery = []) => JSON.stringify(gallery.map((item) => ({
+  key: item.key,
+  id: item.id ?? null,
+  blob: item.blob ? `${item.blob.size}:${item.blob.type}:${item.name ?? ""}` : null,
+})));
+
+function snapshotIsDirty(values, gallery, coverKey, baseline) {
+  if (!baseline) return false;
+  return valuesSignature(values) !== valuesSignature(baseline.values)
+    || gallerySignature(gallery) !== gallerySignature(baseline.gallery)
+    || (coverKey ?? null) !== (baseline.coverKey ?? null);
 }
 
 /* ---------------------------- photo tile ---------------------------- */
@@ -126,6 +150,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   const [localOnly, setLocalOnly] = useState(false);
   const [picker, setPicker] = useState(null); // null | "copy"
   const [copied, setCopied] = useState(null);
+  const [baselineSnapshot, setBaselineSnapshot] = useState(null);
   const fileInput = useRef(null);
   const counter = useRef(0);
   const autosaveVersion = useRef(0);
@@ -161,18 +186,25 @@ export default function ProductForm({ productId, onDone, onCancel }) {
             return;
           }
           if (active) {
-            setValues(draft?.values ?? toValues(product));
-            setGallery(draft?.gallery ?? toGallery(product));
-            setCoverKey(draft?.coverKey ?? product.thumbnail ?? null);
+            const savedValues = toValues(product);
+            const savedGallery = toGallery(product);
+            const savedCoverKey = product.thumbnail ?? null;
+            setBaselineSnapshot({ values: savedValues, gallery: savedGallery, coverKey: savedCoverKey });
+            setValues(draft?.values ?? savedValues);
+            setGallery(draft?.gallery ?? savedGallery);
+            setCoverKey(draft?.coverKey ?? savedCoverKey);
             setRemoteId(draft?.remoteId ?? null);
             setLocalOnly(Boolean(draft?.localOnly));
           }
         } else if (active && draft) {
+          setBaselineSnapshot({ values: EMPTY, gallery: [], coverKey: null });
           setValues(draft.values ?? EMPTY);
           setGallery(draft.gallery ?? []);
           setCoverKey(draft.coverKey ?? null);
           setRemoteId(draft.remoteId ?? null);
           setLocalOnly(Boolean(draft.localOnly));
+        } else if (active) {
+          setBaselineSnapshot({ values: EMPTY, gallery: [], coverKey: null });
         }
         if (active) setReady(true);
       } catch (error) {
@@ -209,8 +241,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
   const busy = gallery.some((g) => g.busy);
 
   useEffect(() => {
-    if (!ready || saving) return undefined;
-
+    if (!ready || saving || !baselineSnapshot) return undefined;
     const version = ++autosaveVersion.current;
     const snapshot = {
       values: { ...values, tags: [...values.tags], colors: [...values.colors] },
@@ -219,13 +250,25 @@ export default function ProductForm({ productId, onDone, onCancel }) {
       remoteId,
       localOnly,
     };
+
+    if (!snapshotIsDirty(snapshot.values, snapshot.gallery, snapshot.coverKey, baselineSnapshot)) {
+      clearTimeout(autosaveTimer.current);
+      setAutosaveStatus("");
+      autosaveChain.current = autosaveChain.current
+        .catch(() => undefined)
+        .then(() => deleteFormDraft(formDraftId))
+        .catch((error) => {
+          console.error("Could not remove an unchanged product draft.", error);
+        });
+      return undefined;
+    }
+
     setAutosaveStatus("saving");
 
     autosaveTimer.current = setTimeout(() => {
       autosaveChain.current = autosaveChain.current
         .then(async () => {
           if (version !== autosaveVersion.current) return;
-
           await saveFormDraft({
             id: formDraftId,
             type: "product",
@@ -239,63 +282,6 @@ export default function ProductForm({ productId, onDone, onCancel }) {
           });
           if (version !== autosaveVersion.current) return;
           setAutosaveStatus("saved");
-
-          if (
-            editing ||
-            snapshot.localOnly ||
-            snapshot.gallery.some((item) => item.busy) ||
-            !String(snapshot.values.price).trim()
-          ) return;
-
-          const parsed = productSchema.safeParse({
-            ...snapshot.values,
-            status: "draft",
-            thumbnail: "",
-            images: [],
-          });
-          if (!parsed.success) return;
-
-          let stored = { gallery: snapshot.gallery, coverKey: snapshot.coverKey, newIds: [] };
-          let productSaved = false;
-          try {
-            stored = await storeGalleryImages(snapshot.gallery, snapshot.coverKey);
-            const id = await saveProduct({
-              id: snapshot.remoteId,
-              ...parsed.data,
-              deliveryPrice: snapshot.values.deliveryPrice,
-              images: stored.gallery.map((item) => item.id),
-              thumbnail: stored.coverKey,
-              status: "draft",
-            });
-            productSaved = true;
-            setRemoteId(id);
-            const savedGallery = stored.gallery.map((item, index) => ({
-              ...item,
-              sourceKey: snapshot.gallery[index].key,
-            }));
-            setGallery((current) => reuseSavedPhotoIds(current, savedGallery));
-            const latest = await db.form_drafts.get(formDraftId);
-            if (latest) {
-              await saveFormDraft({
-                ...latest,
-                remoteId: id,
-                gallery: savedGallery,
-                coverKey: stored.coverKey,
-              });
-            }
-            if (version === autosaveVersion.current) {
-              setAutosaveStatus("queued");
-            }
-          } catch (error) {
-            if (!productSaved && stored.newIds.length) {
-              try {
-                await discardStoredImages(stored.newIds);
-              } catch (cleanupError) {
-                console.error("Could not clean up staged product photos.", cleanupError);
-              }
-            }
-            throw error;
-          }
         })
         .catch((error) => {
           if (version === autosaveVersion.current) {
@@ -306,7 +292,7 @@ export default function ProductForm({ productId, onDone, onCancel }) {
 
     return () => clearTimeout(autosaveTimer.current);
   }, [
-    coverKey, editing, formDraftId, formDraftRouteId, gallery, localOnly,
+    baselineSnapshot, coverKey, editing, formDraftId, formDraftRouteId, gallery, localOnly,
     productId, ready, remoteId, saving, values,
   ]);
 
@@ -395,7 +381,9 @@ export default function ProductForm({ productId, onDone, onCancel }) {
     try {
       await autosaveChain.current;
       const currentDraft = await db.form_drafts.get(formDraftId);
-      const targetId = productId ?? currentDraft?.remoteId ?? remoteId ?? ID.unique();
+      const draftRemoteId = currentDraft?.remoteId ?? remoteId;
+      const existingRemote = !productId && draftRemoteId ? await db.products.get(draftRemoteId) : null;
+      const targetId = productId ?? (existingRemote ? draftRemoteId : null);
       const currentGallery = reuseSavedPhotoIds(gallery, currentDraft?.gallery);
       const currentCoverKey = coverKey;
       const cover = currentGallery.some((g) => g.key === currentCoverKey)
@@ -414,7 +402,11 @@ export default function ProductForm({ productId, onDone, onCancel }) {
       });
       // New photos are saved on the phone and queued; photos that already have an id are only kept by id.
       stored = await storeGalleryImages(currentGallery, cover);
-      const id = await saveProductWithImages({ id: targetId, ...values }, stored.gallery, stored.coverKey);
+      const id = await saveProductWithImages(
+        { ...(targetId ? { id: targetId } : {}), ...values },
+        stored.gallery,
+        stored.coverKey,
+      );
       productSaved = true;
       if (!productId) setRemoteId(id);
       setGallery(stored.gallery);
@@ -700,21 +692,10 @@ export default function ProductForm({ productId, onDone, onCancel }) {
                   clearTimeout(autosaveTimer.current);
                   autosaveVersion.current += 1;
                   await autosaveChain.current;
-                  const currentDraft = await db.form_drafts.get(formDraftId);
-                  await saveFormDraft({
-                    id: formDraftId,
-                    type: "product",
-                    routeId: formDraftRouteId,
-                    targetId: productId ?? null,
-                    remoteId: currentDraft?.remoteId ?? remoteId,
-                    localOnly,
-                    values,
-                    gallery: reuseSavedPhotoIds(gallery, currentDraft?.gallery),
-                    coverKey,
-                  });
+                  await deleteFormDraft(formDraftId);
                   onCancel();
                 } catch (error) {
-                  setFormError(error?.message ?? "The draft could not be saved.");
+                  setFormError(error?.message ?? "The local draft could not be discarded.");
                 }
               }}
               disabled={saving}

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useNavigate } from "react-router";
@@ -10,7 +10,8 @@ import { deliveryKey } from "../lib/delivery";
 import { useFileUrl } from "../lib/files";
 import FilterBar from "../components/FilterBar";
 import SelectionBar, { toggle } from "../components/SelectionBar";
-import { deleteFormDraft, deleteProduct } from "../lib/repo";
+import { deleteFormDraft, deleteProduct, saveProductWithImages } from "../lib/repo";
+import { discardStoredImages, storeGalleryImages } from "../lib/productImages";
 import { retryAllFailed, syncNow } from "../lib/sync";
 
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
@@ -104,26 +105,43 @@ function ProductRow({ product, problem, onOpen, checked, onDelete }) {
   );
 }
 
-function LocalDraftRow({ draft, onContinue, onDiscard, onDeleteItem }) {
+function DraftThumbnail({ draft }) {
+  const gallery = draft.gallery ?? [];
+  const coverKey = draft.coverKey ?? null;
+  const item = gallery.find((photo) => photo.key === coverKey) ?? gallery.find((photo) => photo.id) ?? gallery[0];
+  const remote = useFileUrl(item?.blob ? null : item?.id);
+  const local = useMemo(() => (item?.blob ? URL.createObjectURL(item.blob) : null), [item?.blob]);
+  useEffect(() => () => local && URL.revokeObjectURL(local), [local]);
+  const src = local ?? remote;
+  return (
+    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-alt text-xs text-muted">
+      {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : "Draft"}
+    </div>
+  );
+}
+
+function LocalDraftRow({ draft, onContinue, onSave, onDiscard, onDeleteItem }) {
   const values = draft.values ?? {};
   const linkedId = draft.targetId ?? draft.remoteId;
 
   return (
-    <li className="flex h-24 items-center gap-3 bg-accent-soft px-3 sm:gap-4 sm:px-4">
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-xs text-muted">Draft</div>
-      <div className="flex h-16 min-w-0 flex-1 flex-col justify-between">
-        <div className="flex justify-between gap-2">
-          <p className="truncate font-medium text-text">{values.name?.trim() || "Untitled product"}</p>
-          <p className="shrink-0 text-sm font-medium text-text">{rs(values.price)}</p>
+    <li className="relative min-h-24 bg-accent-soft px-3 pb-12 pt-2 sm:px-4">
+      <button type="button" onClick={onContinue} className="flex w-full items-center gap-3 text-left sm:gap-4">
+        <DraftThumbnail draft={draft} />
+        <div className="flex h-16 min-w-0 flex-1 flex-col justify-between">
+          <div className="flex justify-between gap-2">
+            <p className="truncate font-medium text-text">{values.name?.trim() || "Untitled product"}</p>
+            <p className="shrink-0 text-sm font-medium text-text">{rs(values.price)}</p>
+          </div>
+          <p className="truncate text-xs text-accent">
+            {draft.targetId ? "Unsaved edits" : draft.localOnly ? "Device-only draft" : draft.remoteId ? "Local and Appwrite draft" : "Local draft"}
+          </p>
         </div>
-        <p className="truncate text-xs text-accent">
-          {draft.targetId ? "Unsaved edits" : draft.localOnly ? "Device-only draft" : draft.remoteId ? "Local and Appwrite draft" : "Local draft"}
-        </p>
-        <div className="flex gap-4 whitespace-nowrap text-xs font-medium underline">
-          <button type="button" className="text-accent" onClick={onContinue}>Continue</button>
-          <button type="button" className="text-text" onClick={onDiscard}>Discard local</button>
-          {linkedId && <button type="button" className="text-error" onClick={onDeleteItem}>Delete online</button>}
-        </div>
+      </button>
+      <div className="absolute bottom-2 right-3 flex flex-wrap justify-end gap-2 sm:right-4">
+        <button type="button" className="rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-white" onClick={onSave}>Save</button>
+        <button type="button" className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-text" onClick={onDiscard}>Cancel</button>
+        {linkedId && <button type="button" className="rounded-lg border border-error px-2.5 py-1.5 text-xs font-medium text-error" onClick={onDeleteItem}>Delete</button>}
       </div>
     </li>
   );
@@ -274,8 +292,31 @@ export default function Products() {
                 const routeId = draft.routeId ?? draft.id.replace(/^product-new-/, "");
                 navigate(draft.targetId ? `/products/${draft.targetId}` : `/products/new?draft=${encodeURIComponent(routeId)}`);
               }}
+              onSave={async () => {
+                let stored = { gallery: draft.gallery ?? [], coverKey: draft.coverKey ?? null, newIds: [] };
+                try {
+                  stored = await storeGalleryImages(draft.gallery ?? [], draft.coverKey ?? null);
+                  const linkedId = draft.targetId
+                    ?? (draft.remoteId && products.some((product) => product.id === draft.remoteId) ? draft.remoteId : null);
+                  await saveProductWithImages(
+                    { ...(draft.targetId ? { id: draft.targetId } : linkedId ? { id: linkedId } : {}), ...(draft.values ?? {}) },
+                    stored.gallery,
+                    stored.coverKey,
+                  );
+                  await deleteFormDraft(draft.id);
+                } catch (error) {
+                  if (stored.newIds.length) {
+                    try {
+                      await discardStoredImages(stored.newIds);
+                    } catch (cleanupError) {
+                      console.error("Could not clean up staged product photos.", cleanupError);
+                    }
+                  }
+                  window.alert(error?.message ?? "The product could not be saved.");
+                }
+              }}
               onDiscard={async () => {
-                if (!window.confirm("Discard this local draft? Any Appwrite item will remain.")) return;
+                if (!window.confirm("Discard this local draft?")) return;
                 try {
                   await deleteFormDraft(draft.id);
                 } catch (error) {
