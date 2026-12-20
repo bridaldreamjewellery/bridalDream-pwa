@@ -283,7 +283,7 @@ export default function Products() {
       {shown.length === 0 && localDrafts.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No products match this view.</p>
       ) : (
-        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
+        <ul className="overflow-hidden divide-y divide-border rounded-2xl border border-border bg-surface">
           {localDrafts.map((draft) => (
             <LocalDraftRow
               key={draft.id}

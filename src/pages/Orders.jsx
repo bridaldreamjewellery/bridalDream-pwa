@@ -55,7 +55,7 @@ export default function Orders() {
       {orders.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-muted">No orders match this view.</p>
       ) : (
-        <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
+        <ul className="overflow-hidden divide-y divide-border rounded-2xl border border-border bg-surface">
           {orders.map((order) => (
             <li key={order.id} className="flex items-center">
               {selected && (

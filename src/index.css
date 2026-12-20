@@ -29,6 +29,18 @@
   --error: #b3362b;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   --overlay: rgb(30 20 22 / 0.45);
+
+  /* Overview card gradients: light on the left (text sits there), color on the right */
+  --grad-green: linear-gradient(120deg, #eef7f1 0%, #bfe0cd 50%, #78b995 100%);
+  --grad-gold: linear-gradient(120deg, #fbf1da 0%, #f1d9a2 50%, #e0b968 100%);
+  --grad-rose: linear-gradient(120deg, #fbe7ec 0%, #f0b8c7 50%, #d9768f 100%);
+  --grad-lavender: linear-gradient(120deg, #f1edf9 0%, #cfc3ea 50%, #a995d8 100%);
+  --glow-green: #6fb58f;
+  --glow-gold: #e0b968;
+  --glow-rose: #d9768f;
+  --glow-lavender: #a995d8;
+  --glow-soft: rgb(255 255 255 / 0.65);
+  --grad-border: rgb(255 255 255 / 0.55);
 }
 
 /* ---------- Dark (only when chosen) ---------- */
@@ -49,6 +61,17 @@
   --error: #ea7a6e;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   --overlay: rgb(0 0 0 / 0.7);
+
+  --grad-green: linear-gradient(120deg, #1d2822 0%, #264a38 55%, #3d7a5b 100%);
+  --grad-gold: linear-gradient(120deg, #2b2518 0%, #4d3f1d 55%, #8a6c2c 100%);
+  --grad-rose: linear-gradient(120deg, #2d1d22 0%, #5a2e3b 55%, #a14a62 100%);
+  --grad-lavender: linear-gradient(120deg, #232033 0%, #3e3562 55%, #6d5aa8 100%);
+  --glow-green: #4f9b78;
+  --glow-gold: #b8913f;
+  --glow-rose: #c0607a;
+  --glow-lavender: #8a76c4;
+  --glow-soft: rgb(255 255 255 / 0.07);
+  --grad-border: rgb(255 255 255 / 0.1);
 }
 
 /* ---------- Tailwind names ---------- */
@@ -135,3 +158,56 @@
     }
   }
 }
+
+/* ---------- Gradient overview cards ----------
+   Wrap a <Stat> like this:
+   <div className="stat-grad stat-grad-gold"><Stat ... /></div>
+   Tones: green, gold, rose, lavender. The blurred glows drift slowly;
+   they stop moving when the phone asks for reduced motion. */
+.stat-grad {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--grad);
+  box-shadow: var(--shadow);
+}
+.stat-grad-green { --grad: var(--grad-green); --glow: var(--glow-green); }
+.stat-grad-gold { --grad: var(--grad-gold); --glow: var(--glow-gold); }
+.stat-grad-rose { --grad: var(--grad-rose); --glow: var(--glow-rose); }
+.stat-grad-lavender { --grad: var(--grad-lavender); --glow: var(--glow-lavender); }
+
+.stat-grad::before,
+.stat-grad::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(26px);
+}
+.stat-grad::before {
+  width: 75%;
+  right: -22%;
+  top: -55%;
+  background: var(--glow);
+  opacity: 0.75;
+  animation: stat-drift-a 16s ease-in-out infinite alternate;
+}
+.stat-grad::after {
+  width: 60%;
+  left: -18%;
+  bottom: -50%;
+  background: var(--glow-soft);
+  animation: stat-drift-b 20s ease-in-out infinite alternate;
+}
+/* the Stat keeps its content; only its own background is made see-through */
+.stat-grad > * {
+  height: 100%;
+  background: transparent;
+  border-color: var(--grad-border);
+}
+
+@keyframes stat-drift-a { to { transform: translate(-14%, 18%) scale(1.15); } }
+@keyframes stat-drift-b { to { transform: translate(18%, -12%) scale(1.2); } }

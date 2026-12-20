@@ -22,10 +22,10 @@ export default function Dashboard() {
       <PageHeader title="Today" subtitle="Calculated from the data saved on this phone." />
 
       <section aria-label="Summary" className="grid grid-cols-2 gap-2 min-[360px]:gap-3 lg:grid-cols-4">
-        <Stat label="Active products" value={products.filter((p) => p.status === "active").length} icon={Package} />
-        <Stat label="Low stock" value={lowStock.length} icon={AlertTriangle} />
-        <Stat label="Orders to handle" value={toHandle.length} icon={ClipboardList} />
-        <Stat label="Live sales" value={liveSales.length} icon={BadgePercent} />
+        <div className="stat-grad stat-grad-gold"><Stat label="Active products" value={products.filter((p) => p.status === "active").length} icon={Package} /></div>
+        <div className="stat-grad stat-grad-rose"><Stat label="Low stock" value={lowStock.length} icon={AlertTriangle} /></div>
+        <div className="stat-grad stat-grad-lavender"><Stat label="Orders to handle" value={toHandle.length} icon={ClipboardList} /></div>
+        <div className="stat-grad stat-grad-green"><Stat label="Live sales" value={liveSales.length} icon={BadgePercent} /></div>
       </section>
 
       <section aria-label="Quick actions" className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3">

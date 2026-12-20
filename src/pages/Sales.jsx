@@ -220,10 +220,10 @@ export default function Sales() {
       )}
 
       <section aria-label="Sale totals" className="grid grid-cols-2 gap-2 min-[360px]:gap-3 lg:grid-cols-4">
-        <Stat label="Live now" value={counts.live} icon={CircleCheck} />
-        <Stat label="Scheduled" value={counts.scheduled} icon={CalendarClock} />
-        <Stat label="Paused" value={counts.paused} icon={PauseCircle} />
-        <Stat label="Ended" value={counts.ended} icon={TimerOff} />
+        <div className="stat-grad stat-grad-green"><Stat label="Live now" value={counts.live} icon={CircleCheck} /></div>
+        <div className="stat-grad stat-grad-gold"><Stat label="Scheduled" value={counts.scheduled} icon={CalendarClock} /></div>
+        <div className="stat-grad stat-grad-rose"><Stat label="Paused" value={counts.paused} icon={PauseCircle} /></div>
+        <div className="stat-grad stat-grad-lavender"><Stat label="Ended" value={counts.ended} icon={TimerOff} /></div>
       </section>
 
       <SearchInput value={search} onSearch={setSearch} placeholder="Search sales" />
