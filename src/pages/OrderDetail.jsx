@@ -13,7 +13,7 @@ import { useFileUrl } from "../lib/files";
 import { checkTotals, resolveItems } from "../lib/orderMessages";
 
 const rs = (n) => `Rs ${Number(n || 0).toLocaleString("en-PK")}`;
-const panel = "rounded-2xl border border-border bg-surface p-4";
+const panel = "overflow-hidden rounded-2xl border border-border bg-surface p-4";
 const statuses = ["pending", "confirmed", "processing", "dispatched", "delivered", "cancelled", "returned"].map((value) => ({
   value,
   label: value[0].toUpperCase() + value.slice(1),

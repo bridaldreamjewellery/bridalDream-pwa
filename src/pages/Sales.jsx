@@ -227,7 +227,7 @@ export default function Sales() {
       </section>
 
       <SearchInput value={search} onSearch={setSearch} placeholder="Search sales" />
-      <FilterBar options={filters} value={filter} onChange={setFilter} />
+      <div className="filter-grad filter-grad-sales"><FilterBar options={filters} value={filter} onChange={setFilter} /></div>
 
       {rows.length === 0 && formDrafts.length === 0 ? (
         <EmptyState

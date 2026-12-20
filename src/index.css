@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* Bridal Dream admin theme: calm, one accent (rose plum), system font.
+/* Bridal Dream admin theme: calm, one accent (mauve rose), colors tuned to the
+   gradient palette (green, gold, rose, lavender). System font.
    Colors live ONLY here as variables. Components use the Tailwind names
    (bg-surface, text-muted, bg-accent...), never hex values.
 
@@ -14,21 +15,21 @@
 /* ---------- Light (default) ---------- */
 :root {
   color-scheme: light;
-  --bg: #fcfaf9;
+  --bg: #fbf8fa;
   --surface: #ffffff;
-  --surface-alt: #f5f0ee;
-  --border: #e8e0de;
-  --text: #2a2325;
-  --text-muted: #6e6265;
-  --accent: #8e4a5b;
-  --accent-hover: #743a49;
+  --surface-alt: #f4eff4;
+  --border: #e6dde6;
+  --text: #2a2330;
+  --text-muted: #6b5f72;
+  --accent: #944a70;
+  --accent-hover: #763a58;
   --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--bg));
   --on-accent: #ffffff;
-  --success: #2f7450;
+  --success: #2c7a58;
   --warning: #8a6416;
-  --error: #b3362b;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  --overlay: rgb(30 20 22 / 0.45);
+  --error: #b53a55;
+  --shadow: 0 1px 2px rgb(60 30 70 / 0.06);
+  --overlay: rgb(36 22 42 / 0.45);
 
   /* Overview card gradients: light on the left (text sits there), color on the right */
   --grad-green: linear-gradient(120deg, #eef7f1 0%, #bfe0cd 50%, #78b995 100%);
@@ -40,27 +41,30 @@
   --glow-rose: #d9768f;
   --glow-lavender: #a995d8;
   --glow-soft: rgb(255 255 255 / 0.65);
+  --grad-slate: linear-gradient(120deg, #f4f2f3 0%, #dcd7da 50%, #b9b1b6 100%);
+  --glow-slate: #a79ea4;
   --grad-border: rgb(255 255 255 / 0.55);
+  --shadow-card: 0 8px 20px -6px rgb(60 30 40 / 0.22), 0 2px 6px rgb(60 30 40 / 0.1);
 }
 
 /* ---------- Dark (only when chosen) ---------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #171314;
-  --surface: #1f1a1b;
-  --surface-alt: #292223;
-  --border: #3a3133;
-  --text: #f5efee;
-  --text-muted: #b8acae;
-  --accent: #dda0b0;
-  --accent-hover: #e8b8c4;
+  --bg: #171217;
+  --surface: #1f1920;
+  --surface-alt: #2a232c;
+  --border: #3b3341;
+  --text: #f6eff5;
+  --text-muted: #bcaeba;
+  --accent: #e39ab8;
+  --accent-hover: #efb4cb;
   --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--bg));
-  --on-accent: #24161a;
-  --success: #6fbf90;
-  --warning: #dcae55;
-  --error: #ea7a6e;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-  --overlay: rgb(0 0 0 / 0.7);
+  --on-accent: #2a1622;
+  --success: #7cc79d;
+  --warning: #e2bb62;
+  --error: #f0829b;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  --overlay: rgb(8 4 12 / 0.7);
 
   --grad-green: linear-gradient(120deg, #1d2822 0%, #264a38 55%, #3d7a5b 100%);
   --grad-gold: linear-gradient(120deg, #2b2518 0%, #4d3f1d 55%, #8a6c2c 100%);
@@ -71,7 +75,10 @@
   --glow-rose: #c0607a;
   --glow-lavender: #8a76c4;
   --glow-soft: rgb(255 255 255 / 0.07);
+  --grad-slate: linear-gradient(120deg, #222021 0%, #383234 55%, #5a5154 100%);
+  --glow-slate: #7b7175;
   --grad-border: rgb(255 255 255 / 0.1);
+  --shadow-card: 0 10px 24px -6px rgb(0 0 0 / 0.65), 0 2px 6px rgb(0 0 0 / 0.4);
 }
 
 /* ---------- Tailwind names ---------- */
@@ -170,7 +177,7 @@
   overflow: hidden;
   border-radius: 1rem;
   background: var(--grad);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-card);
 }
 .stat-grad-green { --grad: var(--grad-green); --glow: var(--glow-green); }
 .stat-grad-gold { --grad: var(--grad-gold); --glow: var(--glow-gold); }
@@ -211,3 +218,50 @@
 
 @keyframes stat-drift-a { to { transform: translate(-14%, 18%) scale(1.15); } }
 @keyframes stat-drift-b { to { transform: translate(18%, -12%) scale(1.2); } }
+
+/* ---------- Gradient filter labels ----------
+   Wrap a <FilterBar> like this:
+   <div className="filter-grad filter-grad-orders"><FilterBar ... /></div>
+   Every label is a fully rounded pill. Unselected labels have a soft tint,
+   the selected one gets the full gradient. Colors follow the meaning:
+   gold = needs attention, green = good, rose = problem,
+   lavender = in progress or draft, slate = neutral. */
+.filter-grad button {
+  --f-grad: var(--grad-slate);
+  --f-glow: var(--glow-slate);
+  border-radius: 9999px;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--f-glow) 35%, transparent);
+  background: linear-gradient(120deg, var(--surface) 0%, color-mix(in srgb, var(--f-glow) 26%, var(--surface)) 100%);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.filter-grad button:hover {
+  background: linear-gradient(120deg, var(--surface) 0%, color-mix(in srgb, var(--f-glow) 40%, var(--surface)) 100%);
+}
+.filter-grad button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-current="page"], [data-active="true"], [data-state="on"], [data-state="active"], [class~="bg-accent"]) {
+  color: var(--text);
+  font-weight: 600;
+  border-color: transparent;
+  background: var(--f-grad);
+  box-shadow: 0 4px 12px -3px color-mix(in srgb, var(--f-glow) 60%, transparent);
+}
+
+/* Products: All, Drafts, Active, Archived, Low stock */
+.filter-grad-products button:nth-of-type(2) { --f-grad: var(--grad-lavender); --f-glow: var(--glow-lavender); }
+.filter-grad-products button:nth-of-type(3) { --f-grad: var(--grad-green); --f-glow: var(--glow-green); }
+.filter-grad-products button:nth-of-type(5) { --f-grad: var(--grad-gold); --f-glow: var(--glow-gold); }
+
+/* Orders: All, Pending, Confirmed, Processing, Dispatched, Delivered, Cancelled, Fake */
+.filter-grad-orders button:nth-of-type(2) { --f-grad: var(--grad-gold); --f-glow: var(--glow-gold); }
+.filter-grad-orders button:nth-of-type(3),
+.filter-grad-orders button:nth-of-type(4),
+.filter-grad-orders button:nth-of-type(5) { --f-grad: var(--grad-lavender); --f-glow: var(--glow-lavender); }
+.filter-grad-orders button:nth-of-type(6) { --f-grad: var(--grad-green); --f-glow: var(--glow-green); }
+.filter-grad-orders button:nth-of-type(7),
+.filter-grad-orders button:nth-of-type(8) { --f-grad: var(--grad-rose); --f-glow: var(--glow-rose); }
+
+/* Sales: All, Drafts, Live, Scheduled, Paused, Ended */
+.filter-grad-sales button:nth-of-type(2) { --f-grad: var(--grad-lavender); --f-glow: var(--glow-lavender); }
+.filter-grad-sales button:nth-of-type(3) { --f-grad: var(--grad-green); --f-glow: var(--glow-green); }
+.filter-grad-sales button:nth-of-type(4) { --f-grad: var(--grad-gold); --f-glow: var(--glow-gold); }
+.filter-grad-sales button:nth-of-type(5) { --f-grad: var(--grad-rose); --f-glow: var(--glow-rose); }

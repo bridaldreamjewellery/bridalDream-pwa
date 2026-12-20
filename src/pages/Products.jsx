@@ -276,7 +276,7 @@ export default function Products() {
         </div>
       </div>
 
-      <FilterBar options={filters} value={filter} onChange={setFilter} />
+      <div className="filter-grad filter-grad-products"><FilterBar options={filters} value={filter} onChange={setFilter} /></div>
 
       <SelectionBar rows={shown} selected={selected} setSelected={setSelected} noun="product" nameOf={(p) => p.name} onDelete={deleteProduct} />
 

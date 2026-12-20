@@ -1,11 +1,38 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { useState } from "react";
 import { AlertTriangle, BadgePercent, ClipboardList, Package, Plus, Receipt } from "lucide-react";
 import { useNavigate } from "react-router";
 import ActionButton from "../ui/custom/buttons/ActionButton";
 import { db } from "../lib/db";
+import { useFileUrl } from "../lib/files";
 import { parseOrder } from "../lib/repo";
 import { formatDiscount, rs, saleStatus, timeNote } from "../lib/sales";
 import { ListCard, PageHeader, PageShell, Panel, Stat, StatusPill } from "../components/ui";
+
+function LowStockProduct({ product, onOpen }) {
+  const src = useFileUrl(product.thumbnail);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  return (
+    <li key={product.id}>
+      <button
+        type="button"
+        onClick={() => onOpen(product.id)}
+        className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-accent-soft min-[360px]:px-4 sm:px-6"
+      >
+        <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-surface-alt text-xs text-muted">
+          {src && !imageFailed ? (
+            <img src={src} alt="" className="h-full w-full object-cover" onError={() => setImageFailed(true)} />
+          ) : (
+            <Package size={18} aria-hidden="true" />
+          )}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{product.name}</span>
+        <span className="shrink-0 text-sm text-warning">{product.stock} left</span>
+      </button>
+    </li>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -68,10 +95,7 @@ export default function Dashboard() {
           ) : (
             <ul className="divide-y divide-border border-t border-border">
               {lowStock.slice(0, 6).map((product) => (
-                <li key={product.id} className="flex min-h-12 items-center justify-between gap-3 px-3 py-3 min-[360px]:px-4 sm:px-6">
-                  <span className="min-w-0 truncate">{product.name}</span>
-                  <span className="shrink-0 text-sm text-warning">{product.stock} left</span>
-                </li>
+                <LowStockProduct key={product.id} product={product} onOpen={(id) => navigate(`/products/${encodeURIComponent(id)}`)} />
               ))}
             </ul>
           )}

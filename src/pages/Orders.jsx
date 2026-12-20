@@ -47,8 +47,8 @@ export default function Orders() {
       </header>
 
       <SearchInput value={search} onSearch={setSearch} placeholder="Search order or customer" />
-      <FilterBar value={filter} onChange={setFilter}
-        options={filters.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
+      <div className="filter-grad filter-grad-orders"><FilterBar value={filter} onChange={setFilter}
+        options={filters.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} /></div>
 
       <SelectionBar rows={orders} selected={selected} setSelected={setSelected} noun="order" nameOf={(o) => o.orderNumber || o.id} onDelete={deleteOrder} />
 
